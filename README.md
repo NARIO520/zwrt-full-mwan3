@@ -1,0 +1,55 @@
+# zwrt-full-mwan3
+
+GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **STAR SG350H** 与 **ZTE ZXHN F7005MV3** 的 **full + mwan3 版**固件。
+
+**纯上游编译**：直接克隆上游 `next` 分支，不打补丁、不注入 `files/`、不改任何源码，只用 `.config` 选目标与软件包。
+
+## 工作流
+
+| 工作流 | 机型 | Release tag |
+|---|---|---|
+| `Build ZWRT SG350H full + mwan3 (14 plugins)` | `star_sg350h`（SG350H） | `zwrt-SG350H-<上游提交日期>-<sha>` |
+| `Build ZWRT F7005MV3 full + mwan3 (14 plugins)` | `zte_f7005mv3`（F7005MV3） | `zwrt-F7005MV3-<上游提交日期>-<sha>` |
+
+- 两个机型各自独立发布到各自的 Release，互不干扰
+- 每个机型只保留最新 **3 份** Release（按 Release 实际创建时间清理，自定义 tag 也计入）
+- 产物文件名带 `-full-mwan3` 后缀，例如 `zwrt-zte-zx279133-zte_f7005mv3-squashfs-sysupgrade-full-mwan3.bin`
+- 不生成 `initramfs.itb`（救砖镜像请用对应仓库的 plain 版）
+- 修改 `.md` 或工作流文件本身不会自动触发构建
+
+## 编译内容
+
+在 ZWRT full 版的 8 组 12 个插件基础上，**额外加入 mwan3 多拨 / 负载均衡（2 个包）**，共 9 组 14 个包：
+
+- `luci-app-zte-iptv` + `zte-iptv-omcproxy` + `zte-iptv-msd` — ZTE IPTV（二层桥 / fw4 组播代理 / MSD Hub）
+- `luci-app-prism` — 轻量透明代理路由 + NPU TUN 直通
+- `luci-app-flowproxy` — FlowProxy 流量分流
+- `dae` — eBPF 透明代理
+- `mcfast` — 组播入口 eBPF 快转
+- `luci-app-lumen` — 轻量纯 C 边缘网关（DNS/DDNS/ACME/TLS 反代/中继）
+- `luci-app-zte-mesh` + `zte-meshd` — 统一 Wi-Fi Mesh / 多 OEM 直接入网 / FTTR 控制器
+- `luci-app-zte-audit` + `zte-audit` — NPU 协调 L7 行为审计（QUICv2 数据面 / SQM mark / 流式快照）
+- `luci-app-mwan3` + `mwan3` — **MWAN3 多拨 / 负载均衡与故障切换**
+
+为支持 eBPF 额外启用宿主 LLVM 工具链（`CONFIG_BPF_TOOLCHAIN_HOST=y`）与内核 `CONFIG_DEBUG_INFO_BTF=y`；
+编译后会强制校验 manifest 中 14 个包全部进镜像、内核 BTF 已落地，缺一即失败。
+
+## 编译加速
+
+工作流内置 `dl/` 与 `.ccache` 双缓存（参考上游 issue [#269](https://github.com/fxfall/ZWRT/issues/269)）：
+
+- `CONFIG_DEVEL=y` + `CONFIG_CCACHE=y`
+- `CCACHE_COMPILERCHECK=content`、`CCACHE_SLOPPINESS=file_macro,locale,time_macros`、`CCACHE_MAXSIZE=2G`
+- 每次构建结束后自动清理旧缓存，每个机型只保留最新 2 份 `dl` + 2 份 `ccache`
+
+## 触发方式
+
+- **Actions → 选对应工作流 → Run workflow**
+- `tag` 输入可选：留空自动生成 `zwrt-<机型>-<上游提交 UTC 日期>-<短sha>`；填了则用自定义 tag
+- 编译成功后自动发布到 **Releases**，同名 tag 重复构建会覆盖资产
+- 同时上传 Actions artifact（保留 30 天），失败时额外上传 `build.log` / `defconfig.log`（保留 7 天）
+
+## 刷机红线
+
+TTL 刷机教程与分区说明见上游 [`docs/README.md`](https://github.com/fxfall/ZWRT/blob/next/docs/README.md)。
+本仓库只负责编译，**不保证**刷机安全性；刷机前务必通读上游文档。

@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""生成 ZWRT full + mwan3 版 Release 说明。
+
+由构建 workflow 的 publish 步骤调用：
+- --meta    本次构建写出的 meta JSON（版本信息）
+- --dist    本次固件目录（out/，现算 sha256）
+- --other   Release 上已有资产目录（reltmp/，补缺失文件名）
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+PLUGIN_GROUPS = [
+    "`luci-app-zte-iptv` + `zte-iptv-omcproxy` + `zte-iptv-msd` — ZTE IPTV（二层桥 / fw4 组播代理 / MSD Hub）",
+    "`luci-app-prism` — 轻量透明代理路由 + NPU TUN 直通",
+    "`luci-app-flowproxy` — FlowProxy 流量分流",
+    "`dae` — eBPF 透明代理（内核已启用 BTF）",
+    "`mcfast` — 组播入口 eBPF 快转",
+    "`luci-app-lumen` — 轻量纯 C 边缘网关（DNS/DDNS/ACME/TLS 反代/中继）",
+    "`luci-app-zte-mesh` + `zte-meshd` — 统一 Wi-Fi Mesh / 多 OEM 直接入网 / FTTR 控制器",
+    "`luci-app-zte-audit` + `zte-audit` — NPU 协调 L7 行为审计（QUICv2 数据面 / SQM mark / 流式快照）",
+    "`luci-app-mwan3` + `mwan3` — MWAN3 多拨 / 负载均衡与故障切换",
+]
+
+
+def human_size(num: int) -> str:
+    units = ["B", "KiB", "MiB", "GiB"]
+    value = float(num)
+    for unit in units:
+        if value < 1024 or unit == units[-1]:
+            return f"{value:.2f} {unit}" if unit != "B" else f"{int(value)} B"
+        value /= 1024
+    return f"{num} B"
+
+
+def sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def scan_dir(directory: Path) -> list[dict]:
+    images: list[dict] = []
+    if not directory.is_dir():
+        return images
+    for p in sorted(directory.iterdir()):
+        if p.is_file() and p.suffix in (".bin", ".itb"):
+            images.append({
+                "name": p.name,
+                "size": p.stat().st_size,
+                "sha256": sha256_of(p),
+            })
+    return images
+
+
+def collect_images(dist: Path, other: Path | None, meta: dict) -> list[dict]:
+    images: dict[str, dict] = {}
+    local = scan_dir(dist)
+    if not local:
+        local = list(meta.get("images", []))
+    for img in local:
+        images[img["name"]] = img
+    if other is not None:
+        for img in scan_dir(other):
+            images.setdefault(img["name"], img)
+    return [images[k] for k in sorted(images)]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="生成 ZWRT full + mwan3 Release 说明")
+    ap.add_argument("--meta", required=True)
+    ap.add_argument("--dist", required=True)
+    ap.add_argument("--other", default="")
+    ap.add_argument("--device-label", required=True)
+    ap.add_argument("--device", required=True)
+    ap.add_argument("--tag", required=True)
+    ap.add_argument("--upstream", default="fxfall/ZWRT")
+    ap.add_argument("--upstream-ref", default="next")
+    ap.add_argument("--upstream-sha", default="")
+    ap.add_argument("--run-url", default="")
+    ap.add_argument("--run-number", default="")
+    ap.add_argument("--output", default="notes.md")
+    args = ap.parse_args()
+
+    dist = Path(args.dist)
+    if not dist.is_dir():
+        print(f"[error] 目录不存在: {dist}", file=sys.stderr)
+        return 1
+
+    meta: dict = {}
+    meta_path = Path(args.meta)
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            print(f"[warn] 无法解析 {meta_path}: {exc}", file=sys.stderr)
+
+    other = Path(args.other) if args.other else None
+    images = collect_images(dist, other, meta)
+    if not images:
+        print("[error] 没有找到任何固件", file=sys.stderr)
+        return 1
+
+    assets = "\n".join(
+        f"- `{i['name']}` ({human_size(i['size'])})" for i in images
+    )
+    sha_lines = "\n".join(f"{i['sha256']}  {i['name']}" for i in images)
+    meta_sha = meta.get("upstream_sha") or args.upstream_sha
+
+    lines: list[str] = []
+    lines.append(f"ZWRT {args.device_label} full + mwan3 版固件（上游 `{args.upstream}@{args.upstream_ref}`，`{meta_sha}`）")
+    lines.append("")
+    lines.append(
+        f"- 机型：`{args.device_label}`（`{args.device}`）"
+        f" · ZWRT {meta.get('zwrt_version', '')} / ImmortalWrt {meta.get('base_version', '')} / Linux {meta.get('kernel_version', '')}"
+    )
+    lines.append(f"- Release tag：`{args.tag}`")
+    if args.run_number:
+        lines.append(f"- 构建：run #{args.run_number}" + (f" ({args.run_url})" if args.run_url else ""))
+    lines.append("")
+    lines.append("### 插件（9 组 14 个包）")
+    lines.append("")
+    lines.extend(f"- {g}" for g in PLUGIN_GROUPS)
+    lines.append("")
+    lines.append("> 编译后已校验 manifest 包含全部 14 个包，内核 `CONFIG_DEBUG_INFO_BTF=y`（dae 所需）。")
+    lines.append("")
+    lines.append("### 产物")
+    lines.append("")
+    lines.append(assets)
+    lines.append("")
+    lines.append("`*squashfs-sysupgrade-full-mwan3.bin` 用于网页升级（保留配置刷写）；本版本不生成 `initramfs.itb`。")
+    lines.append("")
+    lines.append("### 固件校验（sha256）")
+    lines.append("")
+    lines.append("```bash")
+    lines.append(sha_lines)
+    lines.append("```")
+    lines.append("")
+    lines.append(
+        f"刷机前请阅读上游 [docs/README.md](https://github.com/{args.upstream}"
+        f"/blob/{args.upstream_ref}/docs/README.md) 的分区红线。"
+    )
+    lines.append("")
+    lines.append(
+        "> 注：feeds pin 完全沿用上游 feeds.conf.default，不做任何改写；"
+        "构建前会预检所有 feed pin 提交的可达性，不可达则提前失败（保持纯上游编译）。"
+    )
+    lines.append("")
+
+    Path(args.output).write_text("\n".join(lines), encoding="utf-8")
+    print(f"wrote notes: {len(images)} image(s)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
