@@ -31,7 +31,7 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 - `luci-app-zte-audit` + `zte-audit` — NPU 协调 L7 行为审计（QUICv2 数据面 / SQM mark / 流式快照）
 - `luci-app-mwan3` + `mwan3` — **MWAN3 多拨 / 负载均衡与故障切换**（使用 [dl12345/mwan3](https://github.com/dl12345/mwan3) 的**纯 nftables 重构版** `openwrt-25.12` 分支，mwan3 3.6.x，替换 feeds 自带的旧版 2.12.x iptables-nft 实现）
 
-为支持 eBPF 额外启用宿主 LLVM 工具链（`CONFIG_BPF_TOOLCHAIN_HOST=y`）与内核 `CONFIG_DEBUG_INFO_BTF=y`；
+为支持 eBPF 额外启用宿主 LLVM 工具链（`CONFIG_BPF_TOOLCHAIN_HOST=y`）与内核 `CONFIG_KERNEL_DEBUG_INFO_BTF=y`；
 编译后会强制校验 manifest 中 14 个包全部进镜像、内核 BTF 已落地，缺一即失败。
 
 ## 编译加速
@@ -40,7 +40,7 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 
 - `CONFIG_DEVEL=y` + `CONFIG_CCACHE=y`
 - `CCACHE_COMPILERCHECK=content`、`CCACHE_SLOPPINESS=file_macro,locale,time_macros`、`CCACHE_MAXSIZE=2G`
-- 每次构建结束后自动清理旧缓存，每个机型只保留最新 2 份 `dl` + 2 份 `ccache`
+- 发布阶段自动清理旧缓存，每个机型只保留最新 2 份 `dl` + 2 份 `ccache`
 
 ## 触发方式
 

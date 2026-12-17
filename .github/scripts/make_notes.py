@@ -129,7 +129,7 @@ def main() -> int:
     lines.append("")
     lines.extend(f"- {g}" for g in PLUGIN_GROUPS)
     lines.append("")
-    lines.append("> 编译后已校验 manifest 包含全部 14 个包，内核 `CONFIG_DEBUG_INFO_BTF=y`（dae 所需）。")
+    lines.append("> 编译后已校验 manifest 包含全部 14 个包，内核 `CONFIG_KERNEL_DEBUG_INFO_BTF=y`（dae 所需）。")
     lines.append("")
     lines.append("### 产物")
     lines.append("")
