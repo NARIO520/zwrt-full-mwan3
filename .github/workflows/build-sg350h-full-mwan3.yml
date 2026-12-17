@@ -10,7 +10,7 @@ name: Build ZWRT SG350H full + mwan3 (14 plugins)
 #   luci-app-lumen                                         package/fxfall/luci-app-lumen
 #   luci-app-zte-mesh (+ zte-meshd)                        package/zte/
 #   luci-app-zte-audit (+ zte-audit)                       package/zte/
-#   luci-app-mwan3 (+ mwan3)                               luci feed / packages feed
+#   luci-app-mwan3 (+ mwan3)                               dl12345 纯 nftables 重构版（openwrt-25.12 分支）
 #
 # 两处关键配置：
 #   1. BPF 工具链用宿主机 LLVM（CONFIG_BPF_TOOLCHAIN_HOST），否则默认会源码编译 LLVM
@@ -195,6 +195,29 @@ jobs:
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+
+      - name: Replace mwan3 with pure-nftables port (dl12345)
+        working-directory: ZWRT
+        run: |
+          # 上游 issue #51/#56 结论：feeds 里的 mwan3 2.12.x 依赖 iptables-nft 兼容层，
+          # 在 ZWRT 上会出现 mangle 表冲突 / hotplug 竞态，且上游计划移除 kmod-ipt-*。
+          # 换成 dl12345 的纯 nftables 重构版（mwan3 3.6.x + 配套 luci-app-mwan3），
+          # 直接替换 feed 内同名目录，保持包名与 feeds 依赖解析不变。
+          set -e
+          rm -rf feeds/packages/net/mwan3 feeds/luci/applications/luci-app-mwan3
+          git clone -b openwrt-25.12 --depth 1 https://github.com/dl12345/mwan3.git feeds/packages/net/mwan3
+          git clone -b openwrt-25.12 --depth 1 https://github.com/dl12345/luci-app-mwan3.git feeds/luci/applications/luci-app-mwan3
+          ver=$(grep -m1 '^PKG_VERSION:=' feeds/packages/net/mwan3/Makefile | cut -d= -f2)
+          echo "mwan3 版本: $ver"
+          case "$ver" in
+            3.6.*) ;;
+            *) echo "::error::mwan3 版本异常（应为 3.6.x）: $ver"; exit 1 ;;
+          esac
+          grep -q 'kmod-nft-core' feeds/packages/net/mwan3/Makefile
+          grep -q 'ucode-mod-rtnl' feeds/packages/net/mwan3/Makefile
+          test -f package/feeds/packages/mwan3/Makefile
+          test -f package/feeds/luci/luci-app-mwan3/Makefile
+          echo "✓ 已替换为纯 nftables 版 mwan3 ${ver}（feeds 软链正常）"
 
       - name: Restore download cache
         uses: actions/cache@v4

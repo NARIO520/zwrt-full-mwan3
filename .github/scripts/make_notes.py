@@ -24,7 +24,7 @@ PLUGIN_GROUPS = [
     "`luci-app-lumen` — 轻量纯 C 边缘网关（DNS/DDNS/ACME/TLS 反代/中继）",
     "`luci-app-zte-mesh` + `zte-meshd` — 统一 Wi-Fi Mesh / 多 OEM 直接入网 / FTTR 控制器",
     "`luci-app-zte-audit` + `zte-audit` — NPU 协调 L7 行为审计（QUICv2 数据面 / SQM mark / 流式快照）",
-    "`luci-app-mwan3` + `mwan3` — MWAN3 多拨 / 负载均衡与故障切换",
+    "`luci-app-mwan3` + `mwan3` — MWAN3 多拨 / 负载均衡与故障切换（纯 nftables 重构版 3.6.x）",
 ]
 
 
