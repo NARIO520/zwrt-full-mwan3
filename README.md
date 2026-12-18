@@ -13,7 +13,8 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 
 - 两个机型各自独立发布到各自的 Release，互不干扰
 - 每个机型只保留最新 **3 份** Release（按 Release 实际创建时间清理，自定义 tag 也计入）
-- 产物文件名带 `-full-mwan3` 后缀，例如 `zwrt-zte-zx279133-zte_f7005mv3-squashfs-sysupgrade-full-mwan3.bin`
+- 每个机型每次构建产出一个压缩包，文件名带 `-full-mwan3` 后缀，例如 `zwrt-zte-zx279133-zte_f7005mv3-squashfs-sysupgrade-full-mwan3.zip`
+  - 压缩包内含：`*-sysupgrade-full-mwan3.bin`、`*.manifest`、`profiles.json`、`sha256sums`；解压后可执行 `sha256sum -c sha256sums` 校验
 - 不生成 `initramfs.itb`（救砖镜像请用对应仓库的 plain 版）
 - 修改 `.md` 或工作流文件本身不会自动触发构建
 
