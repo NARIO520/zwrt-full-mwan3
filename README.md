@@ -41,7 +41,7 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 
 - `CONFIG_DEVEL=y` + `CONFIG_CCACHE=y`
 - `CCACHE_COMPILERCHECK=content`、`CCACHE_SLOPPINESS=file_macro,locale,time_macros`、`CCACHE_MAXSIZE=2G`
-- 发布阶段自动清理旧缓存，每个机型只保留最新 2 份 `dl` + 2 份 `ccache`
+- 发布阶段自动清理旧缓存，按分组各保留最新 1 份（`dl` 按机型+变体、`ccache` 按机型）
 
 ## 触发方式
 
