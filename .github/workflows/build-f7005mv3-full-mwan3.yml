@@ -492,7 +492,7 @@ jobs:
       UPSTREAM_SHA: ${{ needs.build.outputs.upstream_sha }}
       TAG_DATE: ${{ needs.build.outputs.tag_date }}
       TAG_PREFIX: zwrt-full-mwan3
-      RELEASE_TITLE: ZWRT full + mwan3 (SG350H / F7005MV3)
+      RELEASE_TITLE: ZWRT full+mwan3 (SG350H/F7005MV3)
 
     steps:
       - name: Checkout build repo (make_notes.py 等仓库内脚本依赖此步骤)

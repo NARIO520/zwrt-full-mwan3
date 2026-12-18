@@ -19,7 +19,7 @@ if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   echo "release $TAG 已存在（另一机型或上次构建已发布），走合并路径"
   gh release upload "$TAG" $FW --repo "$REPO" --clobber
 elif gh release create "$TAG" $FW --repo "$REPO" \
-  --title "${RELEASE_TITLE:-ZWRT full + mwan3} ${TAG}" \
+  --title "${RELEASE_TITLE:-ZWRT full+mwan3}" \
   --target main \
   --latest; then
   echo "release $TAG 已创建"
