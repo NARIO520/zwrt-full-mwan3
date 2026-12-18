@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 按 Release 实际创建时间保留最新 3 份；可选按 tag 前缀过滤（多机型共用仓库时）。
-# 需要 env：GH_TOKEN, REPO；可选 RELEASE_TAG_PREFIX（如 zwrt-SG350H-）。
+# 按 Release 实际创建时间保留最新 3 份；可选按 tag 前缀过滤（仅专用场景使用）。
+# 需要 env：GH_TOKEN, REPO；可选 RELEASE_TAG_PREFIX（只统计并清理该前缀的 Release）。
 set -euo pipefail
 
 if [ -n "${RELEASE_TAG_PREFIX:-}" ]; then

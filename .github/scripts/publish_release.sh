@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 把一个变体的 zip 发布到 Release（同机型多变体共用同一 Release）。
+# 把一个机型的 zip 发布到 Release（两个机型共用同一 Release，串行合并）。
 # 需要 env：GH_TOKEN, REPO, DEVICE, DEVICE_LABEL, VARIANT, UPSTREAM_SHA, TAG_DATE,
 #           TAG_PREFIX(统一 tag 前缀), RELEASE_TITLE(统一 Release 标题),
 #           CUSTOM_TAG(可空), UPSTREAM, UPSTREAM_REF, RUN_URL, RUN_NUMBER
@@ -11,12 +11,12 @@ if [ -z "$TAG" ]; then
 fi
 echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
 
-# Release 只上传压缩包：每个变体一个 zip（内含固件、manifest、profiles.json、sha256sums）
+# Release 只上传压缩包：每个机型一个 zip（内含固件、manifest、profiles.json、sha256sums）
 FW=$(find out -maxdepth 1 -type f -name '*.zip' | sort)
 test -n "$FW" || { echo "::error::未找到固件压缩包"; exit 1; }
 
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-  echo "release $TAG 已存在（另一变体或上次构建已发布），走合并路径"
+  echo "release $TAG 已存在（另一机型或上次构建已发布），走合并路径"
   gh release upload "$TAG" $FW --repo "$REPO" --clobber
 elif gh release create "$TAG" $FW --repo "$REPO" \
   --title "${RELEASE_TITLE:-ZWRT full + mwan3} ${TAG}" \
@@ -28,8 +28,8 @@ else
   gh release upload "$TAG" $FW --repo "$REPO" --clobber
 fi
 
-# 清理同一 Release 上本变体的旧散装附件（历史流程发布的 .bin/.itb），避免与 zip 并存
-# 只删当前变体：plain 无后缀，其余按 -<VARIANT> 后缀匹配，其它变体资产不动
+# 清理同一 Release 上的旧散装附件（历史流程发布的 .bin/.itb），避免与 zip 并存
+# 按 -<VARIANT> 后缀匹配；共用 Release 时同变体的其它机型旧散件也会一并清掉
 while read -r asset; do
   [ -n "$asset" ] || continue
   case "$asset" in
@@ -50,7 +50,7 @@ while read -r asset; do
   gh release delete-asset "$TAG" "$asset" --repo "$REPO" --yes
 done <<< "$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name')"
 
-# 从 Release 拉回全部资产（自己 + 其它变体），notes 按真实资产生成
+# 从 Release 拉回全部资产（两个机型的 zip），notes 按真实资产生成
 mkdir -p reltmp
 gh release download "$TAG" --repo "$REPO" --dir reltmp --clobber
 
