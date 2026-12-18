@@ -146,7 +146,8 @@ def main() -> int:
     )
     lines.append(f"- Release tag：`{args.tag}`")
     if args.run_number:
-        lines.append(f"- 构建：run #{args.run_number}" + (f" ({args.run_url})" if args.run_url else ""))
+        run_label = f"[run #{args.run_number}]({args.run_url})" if args.run_url else f"run #{args.run_number}"
+        lines.append(f"- 构建：{run_label}")
     lines.append("")
     lines.append("### 插件（9 组 14 个包）")
     lines.append("")
