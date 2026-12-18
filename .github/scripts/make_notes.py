@@ -16,6 +16,11 @@ import sys
 import zipfile
 from pathlib import Path
 
+DEVICE_ORDER = [
+    ("star_sg350h", "SG350H"),
+    ("zte_f7005mv3", "F7005MV3"),
+]
+
 PLUGIN_GROUPS = [
     "`luci-app-zte-iptv` + `zte-iptv-omcproxy` + `zte-iptv-msd` — ZTE IPTV（二层桥 / fw4 组播代理 / MSD Hub）",
     "`luci-app-prism` — 轻量透明代理路由 + NPU TUN 直通",
@@ -137,11 +142,18 @@ def main() -> int:
     sha_lines = "\n".join(f"{i['sha256']}  {i['name']}" for i in images)
     meta_sha = meta.get("upstream_sha") or args.upstream_sha
 
+    # 两个机型共用同一个 Release：按资产文件名识别当前已发布的机型
+    present = [(dev, label) for dev, label in DEVICE_ORDER if any(dev in i["name"] for i in images)]
+    if not present:
+        present = [(args.device, args.device_label)]
+    model_labels = " / ".join(label for _, label in present)
+    device_pairs = " / ".join(f"`{label}`（`{dev}`）" for dev, label in present)
+
     lines: list[str] = []
-    lines.append(f"ZWRT {args.device_label} full + mwan3 版固件（上游 `{args.upstream}@{args.upstream_ref}`，`{meta_sha}`）")
+    lines.append(f"ZWRT {model_labels} full + mwan3 版固件（上游 `{args.upstream}@{args.upstream_ref}`，`{meta_sha}`）")
     lines.append("")
     lines.append(
-        f"- 机型：`{args.device_label}`（`{args.device}`）"
+        f"- 机型：{device_pairs}"
         f" · ZWRT {meta.get('zwrt_version', '')} / ImmortalWrt {meta.get('base_version', '')} / Linux {meta.get('kernel_version', '')}"
     )
     lines.append(f"- Release tag：`{args.tag}`")
@@ -159,7 +171,7 @@ def main() -> int:
     lines.append("")
     lines.append(assets)
     lines.append("")
-    lines.append('每个版本（变体）打成一个压缩包，内含固件、`manifest`、`profiles.json` 与 `sha256sums`；解压后可在该目录执行 `sha256sum -c sha256sums` 校验。')
+    lines.append('每个机型各打成一个压缩包，内含固件、`manifest`、`profiles.json` 与 `sha256sums`；解压后可在该目录执行 `sha256sum -c sha256sums` 校验。')
     lines.append("`*squashfs-sysupgrade-full-mwan3.bin` 用于网页升级（保留配置刷写）；本版本不生成 `initramfs.itb`。")
     lines.append("")
     lines.append("### 压缩包校验（sha256）")

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # 把一个变体的 zip 发布到 Release（同机型多变体共用同一 Release）。
 # 需要 env：GH_TOKEN, REPO, DEVICE, DEVICE_LABEL, VARIANT, UPSTREAM_SHA, TAG_DATE,
-#           CUSTOM_TAG(可空), UPSTREAM, UPSTREAM_REF, RUN_URL, RUN_NUMBER,
-#           RELEASE_TITLE_SUFFIX(可空，如 " full + mwan3")
+#           TAG_PREFIX(统一 tag 前缀), RELEASE_TITLE(统一 Release 标题),
+#           CUSTOM_TAG(可空), UPSTREAM, UPSTREAM_REF, RUN_URL, RUN_NUMBER
 set -euo pipefail
 
 TAG="${CUSTOM_TAG:-}"
 if [ -z "$TAG" ]; then
-  TAG="zwrt-${DEVICE_LABEL}-${TAG_DATE}-${UPSTREAM_SHA}"
+  TAG="${TAG_PREFIX}-${TAG_DATE}-${UPSTREAM_SHA}"
 fi
 echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
 
@@ -19,7 +19,7 @@ if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   echo "release $TAG 已存在（另一变体或上次构建已发布），走合并路径"
   gh release upload "$TAG" $FW --repo "$REPO" --clobber
 elif gh release create "$TAG" $FW --repo "$REPO" \
-  --title "ZWRT ${DEVICE_LABEL}${RELEASE_TITLE_SUFFIX:-} ${TAG}" \
+  --title "${RELEASE_TITLE:-ZWRT full + mwan3} ${TAG}" \
   --target main \
   --latest; then
   echo "release $TAG 已创建"

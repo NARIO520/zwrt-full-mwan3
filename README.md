@@ -6,13 +6,14 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 
 ## 工作流
 
-| 工作流 | 机型 | Release tag |
-|---|---|---|
-| `Build ZWRT SG350H full + mwan3 (14 plugins)` | `star_sg350h`（SG350H） | `zwrt-SG350H-<上游提交日期>-<sha>` |
-| `Build ZWRT F7005MV3 full + mwan3 (14 plugins)` | `zte_f7005mv3`（F7005MV3） | `zwrt-F7005MV3-<上游提交日期>-<sha>` |
+| 工作流 | 机型 |
+|---|---|
+| `Build ZWRT SG350H full + mwan3 (14 plugins)` | `star_sg350h`（SG350H） |
+| `Build ZWRT F7005MV3 full + mwan3 (14 plugins)` | `zte_f7005mv3`（F7005MV3） |
 
-- 两个机型各自独立发布到各自的 Release，互不干扰
-- 每个机型只保留最新 **3 份** 自动 tag 的 Release（按前缀 `zwrt-<机型>-` 匹配、按 Release 实际创建时间清理；自定义 tag 若不以该前缀开头则不参与计数与清理，避免误删另一机型的自建版本）
+- 两个机型**共用同一个 Release**，tag 统一为 `zwrt-full-mwan3-<上游提交日期>-<sha>`（自定义 tag 时两个机型请填同一个值）
+- 发布阶段两个工作流共用同一发布锁（`publish-full-mwan3-release`），串行合并：先完成的机型创建 Release 并上传自己的 zip，后完成的机型自动合并上传并重写 Release 说明，两个机型的资产同时保留
+- 仓库只保留最新 **3 份** Release（按 Release 实际创建时间清理，含自定义 tag）
 - 每个机型每次构建产出一个压缩包，文件名带 `-full-mwan3` 后缀，例如 `openwrt-zte-zx279133-zte_f7005mv3-squashfs-sysupgrade-full-mwan3.zip`
   - 压缩包内含：`*-sysupgrade-full-mwan3.bin`、`*.manifest`、`profiles.json`、`sha256sums`；解压后可执行 `sha256sum -c sha256sums` 校验
 - 不生成 `initramfs.itb`（救砖镜像请用对应仓库的 plain 版）
@@ -46,7 +47,7 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 ## 触发方式
 
 - **Actions → 选对应工作流 → Run workflow**
-- `tag` 输入可选：留空自动生成 `zwrt-<机型>-<上游提交 UTC 日期>-<短sha>`；填了则用自定义 tag
+- `tag` 输入可选：留空自动生成 `zwrt-full-mwan3-<上游提交 UTC 日期>-<短sha>`（两个机型相同）；填了则用自定义 tag，两个机型应填相同值才会合并在同一 Release
 - 编译成功后自动发布到 **Releases**，同名 tag 重复构建会覆盖资产
 - 同时上传 Actions artifact（保留 30 天），失败时额外上传 `build.log` / `defconfig.log`（保留 7 天）
 

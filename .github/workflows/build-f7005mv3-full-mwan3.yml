@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "自定义发布 tag（留空则自动生成 zwrt-F7005MV3-<上游提交日期>-<sha>）"
+        description: "自定义发布 tag（留空则自动生成 zwrt-full-mwan3-<上游提交日期>-<sha>，两个机型共用）"
         required: false
         default: ""
   push:
@@ -486,11 +486,13 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     concurrency:
-      group: publish-zte_f7005mv3
+      group: publish-full-mwan3-release
       cancel-in-progress: false
     env:
       UPSTREAM_SHA: ${{ needs.build.outputs.upstream_sha }}
       TAG_DATE: ${{ needs.build.outputs.tag_date }}
+      TAG_PREFIX: zwrt-full-mwan3
+      RELEASE_TITLE: ZWRT full + mwan3 (SG350H / F7005MV3)
 
     steps:
       - name: Checkout build repo (make_notes.py 等仓库内脚本依赖此步骤)
@@ -517,7 +519,6 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_NUMBER: ${{ github.run_number }}
-          RELEASE_TITLE_SUFFIX: " full + mwan3"
         run: bash .github/scripts/publish_release.sh
 
       - name: Keep newest 3 releases
@@ -525,7 +526,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          RELEASE_TAG_PREFIX: "zwrt-${{ env.DEVICE_LABEL }}-"
         run: bash .github/scripts/prune_releases.sh
 
       - name: Summary
