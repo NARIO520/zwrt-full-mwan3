@@ -11,6 +11,13 @@ if [ -z "$TAG" ]; then
 fi
 echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
 
+# 标题里省略 tag 前缀，例如 zwrt-full-mwan3-20261217-7ed52d7 → 20261217-7ed52d7
+if [ -n "${TAG_PREFIX:-}" ] && [[ "$TAG" == "${TAG_PREFIX}-"* ]]; then
+  SHORT_TAG="${TAG#"${TAG_PREFIX}-"}"
+else
+  SHORT_TAG="$TAG"
+fi
+
 # Release 只上传压缩包：每个机型一个 zip（内含固件、manifest、profiles.json、sha256sums）
 FW=$(find out -maxdepth 1 -type f -name '*.zip' | sort)
 test -n "$FW" || { echo "::error::未找到固件压缩包"; exit 1; }
@@ -19,7 +26,7 @@ if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   echo "release $TAG 已存在（另一机型或上次构建已发布），走合并路径"
   gh release upload "$TAG" $FW --repo "$REPO" --clobber
 elif gh release create "$TAG" $FW --repo "$REPO" \
-  --title "${RELEASE_TITLE:-ZWRT full+mwan3}" \
+  --title "${RELEASE_TITLE:-ZWRT} ${SHORT_TAG}" \
   --target main \
   --latest; then
   echo "release $TAG 已创建"
