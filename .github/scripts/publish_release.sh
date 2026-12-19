@@ -11,7 +11,7 @@ if [ -z "$TAG" ]; then
 fi
 echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
 
-# 标题里省略 tag 前缀，例如 zwrt-full-mwan3-20261217-7ed52d7 → 20261217-7ed52d7
+# 标题里省略 tag 前缀，例如 zwrt-full-20261217-7ed52d7 → 20261217-7ed52d7
 if [ -n "${TAG_PREFIX:-}" ] && [[ "$TAG" == "${TAG_PREFIX}-"* ]]; then
   SHORT_TAG="${TAG#"${TAG_PREFIX}-"}"
 else

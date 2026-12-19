@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "自定义发布 tag（留空则自动生成 zwrt-full-mwan3-<上游提交日期>-<sha>，两个机型共用）"
+        description: "自定义发布 tag（留空则自动生成 zwrt-full-<上游提交日期>-<sha>，两个机型共用）"
         required: false
         default: ""
   push:
@@ -539,7 +539,7 @@ jobs:
     env:
       UPSTREAM_SHA: ${{ needs.build.outputs.upstream_sha }}
       TAG_DATE: ${{ needs.build.outputs.tag_date }}
-      TAG_PREFIX: zwrt-full-mwan3
+      TAG_PREFIX: zwrt-full
       RELEASE_TITLE: ZWRT (SG350H/F7005MV3)
 
     steps:
