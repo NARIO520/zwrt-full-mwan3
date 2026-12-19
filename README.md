@@ -1,27 +1,34 @@
 # zwrt-full
 
-GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **STAR SG350H** 与 **ZTE ZXHN F7005MV3** 的 **full + mwan3 版**固件。
+GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **STAR SG350H** 与 **ZTE ZXHN F7005MV3** 的 **full + mwan3** 与 **full + MaoFan** 两种 full 变体固件。
 
-**纯上游编译**：直接克隆上游 `next` 分支，不打补丁、不注入 `files/`、不改任何源码，只用 `.config` 选目标与软件包；仅把 feeds 中的 `mwan3` / `luci-app-mwan3` 替换为纯 nftables 重构版（上游 issue [#51](https://github.com/fxfall/ZWRT/issues/51) / [#56](https://github.com/fxfall/ZWRT/issues/56) 推荐）。
+**纯上游编译**：直接克隆上游 `next` 分支，不打补丁、不注入 `files/`、不改任何源码，只用 `.config` 选目标与软件包；仅 `full + mwan3` 变体额外把 feeds 中的 `mwan3` / `luci-app-mwan3` 替换为纯 nftables 重构版（上游 issue [#51](https://github.com/fxfall/ZWRT/issues/51) / [#56](https://github.com/fxfall/ZWRT/issues/56) 推荐）。
 
 ## 工作流
 
-| 工作流 | 机型 |
-|---|---|
-| `Build ZWRT SG350H full + mwan3 (14 plugins)` | `star_sg350h`（SG350H） |
-| `Build ZWRT F7005MV3 full + mwan3 (14 plugins)` | `zte_f7005mv3`（F7005MV3） |
+| 工作流                                               | 机型                       | 变体            | 包数 |
+| ------------------------------------------------- | ------------------------ | ------------- | -- |
+| `Build ZWRT SG350H full + mwan3 (14 plugins)`     | `star_sg350h`（SG350H）    | `full-mwan3`  | 14 |
+| `Build ZWRT F7005MV3 full + mwan3 (14 plugins)`   | `zte_f7005mv3`（F7005MV3） | `full-mwan3`  | 14 |
+| `Build ZWRT SG350H full + MaoFan (16 packages)`   | `star_sg350h`（SG350H）    | `full-maofan` | 16 |
+| `Build ZWRT F7005MV3 full + MaoFan (16 packages)` | `zte_f7005mv3`（F7005MV3） | `full-maofan` | 16 |
 
-- 两个机型**共用同一个 Release**，tag 统一为 `zwrt-full-<上游提交日期>-<sha>`（自定义 tag 时两个机型请填同一个值）
-- 发布阶段两个工作流共用同一发布锁（`publish-full-mwan3-release`），串行合并：先完成的机型创建 Release 并上传自己的 zip，后完成的机型自动合并上传并重写 Release 说明，两个机型的资产同时保留
+- 四个工作流（两机型 × 两变体）**共用同一个 Release**，tag 统一为 `zwrt-full-<上游提交日期>-<sha>`（自定义 tag 时四个工作流请填同一个值）；同一上游提交下四种构建的资产会合并在同一份 Release 里（最多 4 个 zip）
+- 发布阶段四个工作流共用同一发布锁（`publish-full-release`），串行合并：先完成的构建创建 Release 并上传自己的 zip，后完成的自动合并上传并重写 Release 说明，各变体/机型的资产同时保留
 - 仓库只保留最新 **3 份** Release（按 Release 实际发布时间清理，含自定义 tag）
-- 每个机型每次构建产出一个压缩包，文件名带 `-full-mwan3` 后缀，例如 `zwrt-zte-zx279133-zte_f7005mv3-squashfs-sysupgrade-full-mwan3.zip`
-  - 压缩包内含：`*-sysupgrade-full-mwan3.bin`、`*.manifest`、`profiles.json`、`sha256sums`；解压后可执行 `sha256sum -c sha256sums` 校验
+- 每个机型每个变体每次构建产出一个压缩包，文件名带 `-full-mwan3` 或 `-full-maofan` 后缀，例如 `zwrt-zte-zx279133-zte_f7005mv3-squashfs-sysupgrade-full-maofan.zip`
+  - 压缩包内含：`*-sysupgrade-<变体>.bin`（`-full-mwan3` / `-full-maofan`）、`*.manifest`、`profiles.json`、`sha256sums`；解压后可执行 `sha256sum -c sha256sums` 校验
 - 不生成 `initramfs.itb`（救砖镜像请用对应仓库的 plain 版）
 - 修改 `.md` 或工作流文件本身不会自动触发构建
 
 ## 编译内容
 
-在 ZWRT full 版的 8 组 12 个插件基础上，**额外加入 mwan3 多拨 / 负载均衡（2 个包）**，共 9 组 14 个包：
+在 ZWRT full 版的 8 组 12 个插件基础上，两个变体各自追加：
+
+- **full + mwan3**（共 9 组 14 个包）：额外加入 mwan3 多拨 / 负载均衡（2 个包），即 `luci-app-mwan3` + `mwan3`
+- **full + MaoFan**（共 9 组 16 个包）：额外加入 MaoFan（猫鼬 / 猫点饭）主题与家庭网络仪表盘（4 个包），来自 [huladabang/luci-theme-maofan](https://github.com/huladabang/luci-theme-maofan)，固定提交 `fbabd51`，Apache-2.0，首次启动默认启用主题（可在 LuCI 中切换）
+
+共用的 full 基础 8 组 12 个包：
 
 - `luci-app-zte-iptv` + `zte-iptv-omcproxy` + `zte-iptv-msd` — ZTE IPTV（二层桥 / fw4 组播代理 / MSD Hub）
 - `luci-app-prism` — 轻量透明代理路由 + NPU TUN 直通
@@ -31,10 +38,19 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 - `luci-app-lumen` — 轻量纯 C 边缘网关（DNS/DDNS/ACME/TLS 反代/中继）
 - `luci-app-zte-mesh` + `zte-meshd` — 统一 Wi-Fi Mesh / 多 OEM 直接入网 / FTTR 控制器
 - `luci-app-zte-audit` + `zte-audit` — NPU 协调 L7 行为审计（QUICv2 数据面 / SQM mark / 流式快照）
+
+**full + mwan3 追加（2 个包，共 14 个包）**
+
 - `luci-app-mwan3` + `mwan3` — **MWAN3 多拨 / 负载均衡与故障切换**（使用 [dl12345/mwan3](https://github.com/dl12345/mwan3) 的**纯 nftables 重构版** `openwrt-25.12` 分支，mwan3 3.6.x，替换 feeds 自带的旧版 2.12.x iptables-nft 实现）
 
+**full + MaoFan 追加（4 个包，共 16 个包）**
+
+- `luci-theme-maofan` + `luci-app-maofan` + `maofan-data` + `maofan-stun` — **MaoFan（猫鼬 / 猫点饭）主题与家庭网络仪表盘**（固定提交 `fbabd51`，Apache-2.0；首次启动默认启用主题，可在 LuCI 中切换；不额外引入 `nlbwmon` 时自动使用内核 conntrack 统计）
+
 为支持 eBPF 额外启用宿主 LLVM 工具链（`CONFIG_BPF_TOOLCHAIN_HOST=y`）与内核 `CONFIG_KERNEL_DEBUG_INFO_BTF=y`；
-编译后会强制校验 manifest 中 14 个包全部进镜像、内核 BTF 已落地，缺一即失败。
+编译后会强制校验 manifest 中对应变体的包全部进镜像（14 个 / 16 个）、内核 BTF 已落地，缺一即失败。
+
+> 两个 full 变体（`full-mwan3` / `full-maofan`）是独立工作流与独立构建产物，互不包含对方追加的包。
 
 ## 编译加速
 
@@ -47,7 +63,7 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 ## 触发方式
 
 - **Actions → 选对应工作流 → Run workflow**
-- `tag` 输入可选：留空自动生成 `zwrt-full-<上游提交 UTC 日期>-<短sha>`（两个机型相同）；填了则用自定义 tag，两个机型应填相同值才会合并在同一 Release
+- `tag` 输入可选：留空自动生成 `zwrt-full-<上游提交 UTC 日期>-<短sha>`（四个工作流相同）；填了则用自定义 tag，四个工作流应填相同值才会合并在同一 Release
 - 编译成功后自动发布到 **Releases**，同名 tag 重复构建会覆盖资产
 - 同时上传 Actions artifact（保留 30 天），失败时额外上传 `build.log` / `defconfig.log`（保留 7 天）
 

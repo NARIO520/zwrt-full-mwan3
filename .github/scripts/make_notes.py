@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 ZWRT full + mwan3 版 Release 说明。
+"""生成 ZWRT full 系列（full + mwan3 / full + MaoFan）共用 Release 的说明。
 
 由构建 workflow 的 publish 步骤调用：
 - --meta    本次构建写出的 meta JSON（版本信息）
@@ -21,7 +21,7 @@ DEVICE_ORDER = [
     ("zte_f7005mv3", "F7005MV3"),
 ]
 
-PLUGIN_GROUPS = [
+BASE_GROUPS = [
     "`luci-app-zte-iptv` + `zte-iptv-omcproxy` + `zte-iptv-msd` — ZTE IPTV（二层桥 / fw4 组播代理 / MSD Hub）",
     "`luci-app-prism` — 轻量透明代理路由 + NPU TUN 直通",
     "`luci-app-flowproxy` — FlowProxy 流量分流",
@@ -30,8 +30,17 @@ PLUGIN_GROUPS = [
     "`luci-app-lumen` — 轻量纯 C 边缘网关（DNS/DDNS/ACME/TLS 反代/中继）",
     "`luci-app-zte-mesh` + `zte-meshd` — 统一 Wi-Fi Mesh / 多 OEM 直接入网 / FTTR 控制器",
     "`luci-app-zte-audit` + `zte-audit` — NPU 协调 L7 行为审计（QUICv2 数据面 / SQM mark / 流式快照）",
-    "`luci-app-mwan3` + `mwan3` — MWAN3 多拨 / 负载均衡与故障切换（纯 nftables 重构版 3.6.x）",
 ]
+
+MWAN3_GROUP = "`luci-app-mwan3` + `mwan3` — MWAN3 多拨 / 负载均衡与故障切换（纯 nftables 重构版 3.6.x）"
+
+MAOFAN_GROUP = "`luci-theme-maofan` + `luci-app-maofan` + `maofan-data` + `maofan-stun` — MaoFan（猫鼬 / 猫点饭）主题与家庭网络仪表盘（固定提交 `fbabd51`，默认启用主题，Apache-2.0）"
+
+# 变体 → 显示名 / 在 full 基础 8 组 12 个包之外追加的插件组 / 总包数
+VARIANTS = {
+    "full-mwan3": {"label": "full + mwan3", "extra": [MWAN3_GROUP], "extra_packages": 2, "packages": 14},
+    "full-maofan": {"label": "full + MaoFan", "extra": [MAOFAN_GROUP], "extra_packages": 4, "packages": 16},
+}
 
 
 def human_size(num: int) -> str:
@@ -100,7 +109,7 @@ def collect_images(dist: Path, other: Path | None, meta: dict) -> list[dict]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="生成 ZWRT full + mwan3 Release 说明")
+    ap = argparse.ArgumentParser(description="生成 ZWRT full 系列 Release 说明")
     ap.add_argument("--meta", required=True)
     ap.add_argument("--dist", required=True)
     ap.add_argument("--other", default="")
@@ -149,8 +158,17 @@ def main() -> int:
     model_labels = " / ".join(label for _, label in present)
     device_pairs = " / ".join(f"`{label}`（`{dev}`）" for dev, label in present)
 
+    # 共用 Release：按资产文件名判断本次发布里有哪些变体（必要时补上本次构建的 meta 变体）
+    found = [v for v in VARIANTS if any(f"-{v}" in i["name"] for i in images)]
+    meta_variant = meta.get("variant", "")
+    if meta_variant in VARIANTS and meta_variant not in found:
+        found.append(meta_variant)
+    if not found:
+        found = ["full-mwan3"]
+    variant_labels = " / ".join(VARIANTS[v]["label"] for v in found)
+
     lines: list[str] = []
-    lines.append(f"ZWRT {model_labels} full + mwan3 版固件（上游 `{args.upstream}@{args.upstream_ref}`，`{meta_sha}`）")
+    lines.append(f"ZWRT {model_labels} {variant_labels} 版固件（上游 `{args.upstream}@{args.upstream_ref}`，`{meta_sha}`）")
     lines.append("")
     lines.append(
         f"- 机型：{device_pairs}"
@@ -161,18 +179,36 @@ def main() -> int:
         run_label = f"[run #{args.run_number}]({args.run_url})" if args.run_url else f"run #{args.run_number}"
         lines.append(f"- 构建：{run_label}")
     lines.append("")
-    lines.append("### 插件（9 组 14 个包）")
-    lines.append("")
-    lines.extend(f"- {g}" for g in PLUGIN_GROUPS)
-    lines.append("")
-    lines.append("> 编译后已校验 manifest 包含全部 14 个包，内核 `CONFIG_KERNEL_DEBUG_INFO_BTF=y`（dae 所需）。")
+    if len(found) == 1:
+        info = VARIANTS[found[0]]
+        lines.append(f"### 插件（9 组 {info['packages']} 个包）")
+        lines.append("")
+        lines.extend(f"- {g}" for g in BASE_GROUPS)
+        lines.extend(f"- {g}" for g in info["extra"])
+        lines.append("")
+    else:
+        lines.append("### 插件")
+        lines.append("")
+        lines.append("**共用 full 基础（8 组 12 个包）**")
+        lines.append("")
+        lines.extend(f"- {g}" for g in BASE_GROUPS)
+        lines.append("")
+        for v in found:
+            info = VARIANTS[v]
+            lines.append(f"**{info['label']} 追加（{info['extra_packages']} 个包，共 {info['packages']} 个包）**")
+            lines.append("")
+            lines.extend(f"- {g}" for g in info["extra"])
+            lines.append("")
+    pkg_desc = " / ".join(f"{VARIANTS[v]['packages']} 个包（{VARIANTS[v]['label']}）" for v in found)
+    lines.append(f"> 编译后已校验 manifest 包含全部：{pkg_desc}，内核 `CONFIG_KERNEL_DEBUG_INFO_BTF=y`（dae 所需）。")
     lines.append("")
     lines.append("### 产物")
     lines.append("")
     lines.append(assets)
     lines.append("")
-    lines.append('每个机型各打成一个压缩包，内含固件、`manifest`、`profiles.json` 与 `sha256sums`；解压后可在该目录执行 `sha256sum -c sha256sums` 校验。')
-    lines.append("`*squashfs-sysupgrade-full-mwan3.bin` 用于网页升级（保留配置刷写）；本版本不生成 `initramfs.itb`。")
+    lines.append('每个机型每个变体各打成一个压缩包，内含固件、`manifest`、`profiles.json` 与 `sha256sums`；解压后可在该目录执行 `sha256sum -c sha256sums` 校验。')
+    bin_hint = " / ".join(f"`*squashfs-sysupgrade-{v}.bin`" for v in found)
+    lines.append(f"{bin_hint} 用于网页升级（保留配置刷写）；本版本不生成 `initramfs.itb`。")
     lines.append("")
     lines.append("### 压缩包校验（sha256）")
     lines.append("")

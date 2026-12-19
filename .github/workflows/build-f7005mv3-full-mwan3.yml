@@ -480,13 +480,13 @@ jobs:
             echo "- 产物数: ${IMAGE_COUNT:-0}"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # 发布阶段：同机型串行发布
+  # 发布阶段：四个工作流（两机型 × 两变体）共用同一把发布锁，串行合并到同一 Release
   publish:
     needs: build
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     concurrency:
-      group: publish-full-mwan3-release
+      group: publish-full-release
       cancel-in-progress: false
     env:
       UPSTREAM_SHA: ${{ needs.build.outputs.upstream_sha }}
