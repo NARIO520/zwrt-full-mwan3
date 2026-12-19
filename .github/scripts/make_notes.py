@@ -129,13 +129,20 @@ def main() -> int:
         print(f"[error] 目录不存在: {dist}", file=sys.stderr)
         return 1
 
+    # --meta 可以是单个 meta 文件，也可以是包含多个 meta-*.json 的目录（聚合构建）
     meta: dict = {}
     meta_path = Path(args.meta)
-    if meta_path.is_file():
+    meta_files = sorted(meta_path.glob("meta-*.json")) if meta_path.is_dir() else [meta_path]
+    for mf in meta_files:
+        if not mf.is_file():
+            continue
         try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            loaded = json.loads(mf.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
-            print(f"[warn] 无法解析 {meta_path}: {exc}", file=sys.stderr)
+            print(f"[warn] 无法解析 {mf}: {exc}", file=sys.stderr)
+            continue
+        if not meta:
+            meta = loaded
 
     other = Path(args.other) if args.other else None
     images = collect_images(dist, other, meta)
@@ -181,7 +188,8 @@ def main() -> int:
     lines.append("")
     if len(found) == 1:
         info = VARIANTS[found[0]]
-        lines.append(f"### 插件（9 组 {info['packages']} 个包）")
+        groups = len(BASE_GROUPS) + len(info["extra"])
+        lines.append(f"### 插件（{groups} 组 {info['packages']} 个包）")
         lines.append("")
         lines.extend(f"- {g}" for g in BASE_GROUPS)
         lines.extend(f"- {g}" for g in info["extra"])

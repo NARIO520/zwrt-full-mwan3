@@ -497,7 +497,7 @@ jobs:
             echo "- 产物数: ${IMAGE_COUNT:-0}"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # 发布阶段：四个工作流（两机型 × 两变体）共用同一把发布锁，串行合并到同一 Release
+  # 发布阶段：所有 full 系列工作流（合并版 + 四个单变体）共用同一把发布锁，串行合并到同一 Release
   publish:
     needs: build
     runs-on: ubuntu-22.04

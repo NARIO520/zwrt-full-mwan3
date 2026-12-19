@@ -6,15 +6,17 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 
 ## 工作流
 
-| 工作流                                               | 机型                       | 变体            | 包数 |
-| ------------------------------------------------- | ------------------------ | ------------- | -- |
-| `Build ZWRT SG350H full + mwan3 (14 plugins)`     | `star_sg350h`（SG350H）    | `full-mwan3`  | 14 |
-| `Build ZWRT F7005MV3 full + mwan3 (14 plugins)`   | `zte_f7005mv3`（F7005MV3） | `full-mwan3`  | 14 |
-| `Build ZWRT SG350H full + MaoFan (16 packages)`   | `star_sg350h`（SG350H）    | `full-maofan` | 16 |
+| 工作流 | 机型 | 变体 | 包数 |
+|---|---|---|---|
+| `Build ZWRT full series (SG350H/F7005MV3 · mwan3/MaoFan)` **（合并版，推荐）** | 两机型矩阵并行（`star_sg350h` / `zte_f7005mv3`） | `both`（默认）/ 可选 `full-mwan3` / `full-maofan` | 14 / 16 |
+| `Build ZWRT SG350H full + mwan3 (14 plugins)` | `star_sg350h`（SG350H） | `full-mwan3` | 14 |
+| `Build ZWRT F7005MV3 full + mwan3 (14 plugins)` | `zte_f7005mv3`（F7005MV3） | `full-mwan3` | 14 |
+| `Build ZWRT SG350H full + MaoFan (16 packages)` | `star_sg350h`（SG350H） | `full-maofan` | 16 |
 | `Build ZWRT F7005MV3 full + MaoFan (16 packages)` | `zte_f7005mv3`（F7005MV3） | `full-maofan` | 16 |
 
-- 四个工作流（两机型 × 两变体）**共用同一个 Release**，tag 统一为 `zwrt-full-<上游提交日期>-<sha>`（自定义 tag 时四个工作流请填同一个值）；同一上游提交下四种构建的资产会合并在同一份 Release 里（最多 4 个 zip）
-- 发布阶段四个工作流共用同一发布锁（`publish-full-release`），串行合并：先完成的构建创建 Release 并上传自己的 zip，后完成的自动合并上传并重写 Release 说明，各变体/机型的资产同时保留
+- **合并版工作流**：一次 Run workflow 用矩阵并行编完所选变体的两个机型（默认 `both` = 4 个构建），等全部完成后再由单个 publish job 一次性上传全部 zip 并重写说明，不存在多发布抢锁问题；构建并发组与旧单变体工作流同名（`build-<机型短名>-<变体>`），同一组合不会被重复并行编译
+- 四个单变体工作流仍保留可用，与合并版**共用同一 Release**，tag 统一为 `zwrt-full-<上游提交日期>-<sha>`（自定义 tag 时请填同一个值）；同一上游提交下四种构建的资产会合并在同一份 Release 里（最多 4 个 zip）
+- 发布阶段所有工作流（合并版与四个单变体）共用同一发布锁（`publish-full-release`），串行合并：先完成的构建创建 Release 并上传自己的 zip，后完成的自动合并上传并重写 Release 说明，各变体/机型的资产同时保留
 - 仓库只保留最新 **3 份** Release（按 Release 实际发布时间清理，含自定义 tag）
 - 每个机型每个变体每次构建产出一个压缩包，文件名带 `-full-mwan3` 或 `-full-maofan` 后缀，例如 `zwrt-zte-zx279133-zte_f7005mv3-squashfs-sysupgrade-full-maofan.zip`
   - 压缩包内含：`*-sysupgrade-<变体>.bin`（`-full-mwan3` / `-full-maofan`）、`*.manifest`、`profiles.json`、`sha256sums`；解压后可执行 `sha256sum -c sha256sums` 校验
@@ -50,7 +52,7 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 为支持 eBPF 额外启用宿主 LLVM 工具链（`CONFIG_BPF_TOOLCHAIN_HOST=y`）与内核 `CONFIG_KERNEL_DEBUG_INFO_BTF=y`；
 编译后会强制校验 manifest 中对应变体的包全部进镜像（14 个 / 16 个）、内核 BTF 已落地，缺一即失败。
 
-> 两个 full 变体（`full-mwan3` / `full-maofan`）是独立工作流与独立构建产物，互不包含对方追加的包。
+> 两个 full 变体（`full-mwan3` / `full-maofan`）可由合并版一次构建，也可用四个单变体工作流分别构建；各自是独立构建产物，互不包含对方追加的包。
 
 ## 编译加速
 
@@ -62,8 +64,9 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 
 ## 触发方式
 
-- **Actions → 选对应工作流 → Run workflow**
-- `tag` 输入可选：留空自动生成 `zwrt-full-<上游提交 UTC 日期>-<短sha>`（四个工作流相同）；填了则用自定义 tag，四个工作流应填相同值才会合并在同一 Release
+- **Actions → 选对应工作流 → Run workflow**；选合并版时 `variant` 默认 `both`（两变体 × 两机型共 4 个构建），也可只选 `full-mwan3` 或 `full-maofan`（两机型）
+- `tag` 输入可选：留空自动生成 `zwrt-full-<上游提交 UTC 日期>-<短sha>`（各工作流算法相同）；填了则用自定义 tag，多个工作流分别触发时需填相同值才会合并在同一 Release（合并版一次填一个即可）
+- 合并版与四个单变体工作流都保留 `push` 触发；若推送了非忽略范围的文件（`.github/**`、`**.md`、`.gitignore` 以外），5 个工作流都会触发，同一「机型 + 变体」的构建并发组相同，会串行排队而不会同时重复编译
 - 编译成功后自动发布到 **Releases**，同名 tag 重复构建会覆盖资产
 - 同时上传 Actions artifact（保留 30 天），失败时额外上传 `build.log` / `defconfig.log`（保留 7 天）
 

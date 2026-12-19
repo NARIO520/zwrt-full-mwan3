@@ -1,0 +1,640 @@
+name: Build ZWRT full series (SG350H/F7005MV3 · mwan3/MaoFan)
+
+# 一个工作流编完 full 系列全部变体：两机型 × 两变体 = 4 个组合（矩阵并行），
+# 最后在同一个 publish job 里一次性合并发布到共用的 Release：
+#   full + mwan3（14 个包）   = full 基础 8 组 12 个包 + liuci-app-mwan3/mwan3 2 个包（dl12345 纯 nftables 重构版）
+#   full + MaoFan（16 个包）  = full 基础 8 组 12 个包 + MaoFan 主题 4 个包（huladabang/luci-theme-maofan，固定提交）
+# workflow_dispatch 可用 variant 选择只编某一个变体（默认 both 全编）。
+# 与旧的 4 个单变体工作流（build-*-full-mwan3 / build-*-full-maofan）共存：
+#   - 构建并发组与旧工作流同名（build-<机型短名>-<变体>），同一组合不会同时重复编译
+#   - 发布锁同为 publish-full-release，串行合并到同一个 Release（tag 前缀 zwrt-full）
+# 不修改任何上游源码，只用 .config 选包；仅 full + mwan3 变体替换 feeds 里的 mwan3。
+# 不生成 initramfs.itb；产物文件名带 -full-mwan3 / -full-maofan 后缀。
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "编译哪个变体（默认 both 全部）"
+        type: choice
+        default: both
+        options:
+          - both
+          - full-mwan3
+          - full-maofan
+      tag:
+        description: "自定义发布 tag（留空则自动生成 zwrt-full-<上游提交日期>-<sha>，与其它工作流共用）"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - ".github/**"
+      - ".gitignore"
+
+permissions:
+  contents: write
+  actions: write
+
+env:
+  UPSTREAM: fxfall/ZWRT
+  UPSTREAM_REF: next
+  # ccache 编译缓存（参见 fxfall/ZWRT#269）
+  CCACHE_COMPILERCHECK: content
+  CCACHE_SLOPPINESS: file_macro,locale,time_macros
+  CCACHE_MAXSIZE: 2G
+  CCACHE_DIR: ${{ github.workspace }}/ZWRT/.ccache
+
+jobs:
+  # 解析本次要编的变体列表（both → 两个都编；push 触发时 inputs 为空也按 both 处理）
+  prepare:
+    runs-on: ubuntu-22.04
+    outputs:
+      variants: ${{ steps.set.outputs.variants }}
+    steps:
+      - name: Resolve variant matrix
+        id: set
+        run: |
+          case "${{ inputs.variant }}" in
+            full-mwan3) echo 'variants=["full-mwan3"]' >> "$GITHUB_OUTPUT" ;;
+            full-maofan) echo 'variants=["full-maofan"]' >> "$GITHUB_OUTPUT" ;;
+            *) echo 'variants=["full-mwan3","full-maofan"]' >> "$GITHUB_OUTPUT" ;;
+          esac
+          echo "本次变体: $(grep '^variants=' "$GITHUB_OUTPUT" | cut -d= -f2-)"
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-22.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [star_sg350h, zte_f7005mv3]
+        variant: ${{ fromJSON(needs.prepare.outputs.variants) }}
+    # 与旧单变体工作流同名并发组：同一「机型短名-变体」不会重复并行编译
+    concurrency:
+      group: build-${{ matrix.device == 'star_sg350h' && 'sg350h' || 'f7005mv3' }}-${{ matrix.variant }}
+      cancel-in-progress: false
+    outputs:
+      upstream_sha: ${{ steps.clone.outputs.upstream_sha }}
+      tag_date: ${{ steps.clone.outputs.tag_date }}
+    env:
+      DEVICE: ${{ matrix.device }}
+      DEVICE_LABEL: ${{ matrix.device == 'star_sg350h' && 'SG350H' || 'F7005MV3' }}
+      VARIANT: ${{ matrix.variant }}
+
+    steps:
+      - name: Checkout build repo (make_notes.py 等仓库内脚本依赖此步骤)
+        uses: actions/checkout@v4
+
+      - name: Show runner resources
+        run: |
+          nproc
+          free -h
+          df -h /
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+            /opt/az /usr/share/swift /var/lib/docker /var/lib/containerd \
+            /usr/local/go /usr/lib/jvm /usr/lib/mono /opt/microsoft
+          sudo apt-get clean
+          df -h /
+
+      - name: Add swap (防止并发编译被 OOM kill)
+        run: |
+          # 尽力而为：任何一步失败都不阻断构建
+          if [ ! -f /swapfile ]; then
+            sudo fallocate -l 8G /swapfile \
+              || sudo dd if=/dev/zero of=/swapfile bs=1M count=8192 \
+              || echo "::warning::无法创建 swapfile，跳过"
+          fi
+          if [ -f /swapfile ]; then
+            sudo chmod 600 /swapfile || true
+            sudo mkswap /swapfile || true
+            sudo swapon /swapfile || echo "::warning::swapon 失败，跳过"
+          fi
+          free -h
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential clang llvm lld dwarves \
+            flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3-distutils \
+            python3-setuptools rsync unzip zlib1g-dev file wget curl \
+            ca-certificates subversion libelf-dev swig time patch \
+            autoconf automake autopoint bzip2 libtool pkg-config libzstd-dev \
+            cpio device-tree-compiler lzma xz-utils ccache
+          echo "--- host LLVM 版本检查（eBPF 需要 clang>=12 及 llc/opt/llvm-dis/llvm-strip）"
+          clang --version | head -1
+          for t in clang llc opt llvm-dis llvm-strip; do
+            printf '%-12s %s\n' "$t" "$(command -v $t || echo MISSING)"
+          done
+          pahole --version || true
+          df -h /
+
+      - name: Clone upstream ${{ env.UPSTREAM }}
+        id: clone
+        run: |
+          git clone --depth 1 --branch "$UPSTREAM_REF" "https://github.com/$UPSTREAM.git" ZWRT
+          cd ZWRT
+          SHA=$(git rev-parse --short HEAD)
+          # tag 日期取上游 commit 的 UTC 日期（不是构建完成时间），
+          # 保证各变体/机型无论排队多久或跨 UTC 午夜都算出完全相同的 tag
+          TAG_DATE=$(TZ=UTC date -u -d "@$(git log -1 --format=%ct)" +%Y%m%d)
+          echo "UPSTREAM_SHA=$SHA" >> "$GITHUB_ENV"
+          echo "TAG_DATE=$TAG_DATE" >> "$GITHUB_ENV"
+          echo "upstream_sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "tag_date=$TAG_DATE" >> "$GITHUB_OUTPUT"
+          git log -1 --format='%h %ad %s' --date=iso
+
+      - name: Detect upstream version
+        working-directory: ZWRT
+        run: |
+          # 上游无 tag/VERSION 文件：next 分支即 ZWRT v4.0（ZFP V4.0）架构。
+          # 从 README 提取版本号与内核版本，失败则回退默认值。
+          ZWRT_VER=$(grep -oP 'ZWRT v\K[0-9]+\.[0-9]+' README.md | head -1 || true)
+          KERNEL_VER=$(grep -oP 'Linux \K[0-9]+\.[0-9]+\.[0-9]+' README.md | head -1 || true)
+          BASE_VER=$(grep -oP 'openwrt-\K[0-9]+\.[0-9]+' README.md | head -1 || true)
+          echo "ZWRT_VER=${ZWRT_VER:-4.0}" >> "$GITHUB_ENV"
+          echo "KERNEL_VER=${KERNEL_VER:-7.3.8}" >> "$GITHUB_ENV"
+          echo "BASE_VER=${BASE_VER:-25.12}" >> "$GITHUB_ENV"
+          echo "上游版本: ZWRT ${ZWRT_VER:-4.0} / ImmortalWrt ${BASE_VER:-25.12} / Linux ${KERNEL_VER:-7.3.8}"
+
+      - name: Preflight check pinned feed commits are reachable
+        working-directory: ZWRT
+        run: |
+          # 纯上游原则下不改写 feeds.conf.default；这里只做可达性预检，
+          # 上游 pin 若被 force-push 抹掉则提前失败并给出明确原因。
+          # 只处理带 ^<commit> pin 的 src-git / src-git-full 行；带 ;<branch> 的条目跳过。
+          FAIL=0
+          while read -r kind name url _rest; do
+            case "$kind" in
+              src-git|src-git-full) ;;
+              *) continue ;;
+            esac
+            case "$url" in
+              *^*) ;;
+              *) continue ;;
+            esac
+            repo="${url%%^*}"
+            repo="${repo%%;*}"
+            sha="${url##*^}"
+            printf '%-12s %s\n' "$name" "$sha"
+            if git ls-remote "$repo" >/dev/null 2>&1; then
+              echo "  OK   仓库可达"
+            else
+              echo "::error::feed 仓库不可达: $repo"
+              FAIL=1
+              continue
+            fi
+            if git init -q /tmp/pincheck-"$name" \
+               && git -C /tmp/pincheck-"$name" fetch -q --depth 1 --filter=blob:none --no-tags "$repo" "$sha" 2>/dev/null; then
+              echo "  OK   pin 提交可拉取"
+            else
+              echo "::error::上游 feeds.conf.default 里 $name 的 pin $sha 已不可达（远端被 force-push）"
+              echo "::error::为保持纯上游编译，本工作流不会改写该 pin；请等待上游修复或临时指定其他上游分支"
+              FAIL=1
+            fi
+            rm -rf /tmp/pincheck-"$name"
+          done < feeds.conf.default
+          test "$FAIL" -eq 0
+
+      - name: Update and install feeds
+        working-directory: ZWRT
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Replace mwan3 with pure-nftables port (dl12345)
+        if: matrix.variant == 'full-mwan3'
+        working-directory: ZWRT
+        run: |
+          # 上游 issue #51/#56 结论：feeds 里的 mwan3 2.12.x 依赖 iptables-nft 兼容层，
+          # 在 ZWRT 上会出现 mangle 表冲突 / hotplug 竞态，且上游计划移除 kmod-ipt-*。
+          # 换成 dl12345 的纯 nftables 重构版（mwan3 3.6.x + 配套 luci-app-mwan3），
+          # 直接替换 feed 内同名目录，保持包名与 feeds 依赖解析不变。
+          set -e
+          rm -rf feeds/packages/net/mwan3 feeds/luci/applications/luci-app-mwan3
+          git clone -b openwrt-25.12 --depth 1 https://github.com/dl12345/mwan3.git feeds/packages/net/mwan3
+          git clone -b openwrt-25.12 --depth 1 https://github.com/dl12345/luci-app-mwan3.git feeds/luci/applications/luci-app-mwan3
+          ver=$(grep -m1 '^PKG_VERSION:=' feeds/packages/net/mwan3/Makefile | cut -d= -f2)
+          echo "mwan3 版本: $ver"
+          case "$ver" in
+            3.6.*) ;;
+            *) echo "::error::mwan3 版本异常（应为 3.6.x）: $ver"; exit 1 ;;
+          esac
+          grep -q 'kmod-nft-core' feeds/packages/net/mwan3/Makefile
+          grep -q 'ucode-mod-rtnl' feeds/packages/net/mwan3/Makefile
+          test -f package/feeds/packages/mwan3/Makefile
+          test -f package/feeds/luci/luci-app-mwan3/Makefile
+          echo "✓ 已替换为纯 nftables 版 mwan3 ${ver}（feeds 软链正常）"
+
+      - name: Install MaoFan theme packages (pinned)
+        if: matrix.variant == 'full-maofan'
+        working-directory: ZWRT
+        run: |
+          # 猫鼬 / 猫点饭（MaoFan）主题与家庭网络仪表盘：固定到已审阅提交，复制 4 个外部包到
+          # package/maofan/ 参与编译；不修改上游源码与 feeds，卸载/升级脚本保持原样。
+          set -e
+          MAOFAN_REPO="https://github.com/huladabang/luci-theme-maofan.git"
+          MAOFAN_SHA="fbabd51c0ca6ea7e7c735fe9aee7444c1ab93b11"
+          rm -rf /tmp/maofan-theme
+          git clone --filter=blob:none --no-checkout "$MAOFAN_REPO" /tmp/maofan-theme
+          git -C /tmp/maofan-theme checkout --detach "$MAOFAN_SHA"
+          test "$(git -C /tmp/maofan-theme rev-parse HEAD)" = "$MAOFAN_SHA"
+          rm -rf package/maofan
+          mkdir -p package/maofan
+          for pkg in maofan-data maofan-stun luci-app-maofan luci-theme-maofan; do
+            test -f "/tmp/maofan-theme/packages/$pkg/Makefile"
+            cp -a "/tmp/maofan-theme/packages/$pkg" "package/maofan/$pkg"
+          done
+          # 首次启动默认启用 MaoFan 主题；仅当当前未设置或为默认 bootstrap 时写入，保留用户已选主题
+          cat > package/maofan/luci-theme-maofan/root/etc/uci-defaults/31-luci-theme-maofan-default <<'EOS'
+          #!/bin/sh
+          cur="$(uci -q get luci.main.mediaurlbase || true)"
+          if [ -z "$cur" ] || [ "$cur" = "/luci-static/bootstrap" ]; then
+            uci -q set luci.main.mediaurlbase='/luci-static/maofan'
+            uci commit luci
+          fi
+          exit 0
+          EOS
+          chmod 0755 package/maofan/luci-theme-maofan/root/etc/uci-defaults/31-luci-theme-maofan-default
+          grep -q '^PKG_LICENSE:=Apache-2.0' package/maofan/luci-theme-maofan/Makefile
+          echo "MaoFan 版本: $(grep -m1 '^PKG_VERSION:=' package/maofan/luci-theme-maofan/Makefile | cut -d= -f2) @ ${MAOFAN_SHA:0:7}"
+          echo "✓ 已加入 MaoFan 主题 4 个包（luci-theme-maofan / luci-app-maofan / maofan-data / maofan-stun）"
+
+      - name: Restore download cache
+        uses: actions/cache@v4
+        with:
+          path: ZWRT/dl
+          key: zwrt-dl-${{ env.DEVICE }}-${{ env.VARIANT }}-${{ github.run_id }}
+          restore-keys: |
+            zwrt-dl-${{ env.DEVICE }}-${{ env.VARIANT }}-
+            zwrt-dl-${{ env.DEVICE }}-
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ZWRT/.ccache
+          key: zwrt-ccache-${{ env.DEVICE }}-${{ github.run_id }}
+          restore-keys: |
+            zwrt-ccache-${{ env.DEVICE }}-
+
+      - name: Configure ${{ env.DEVICE_LABEL }} + ${{ env.VARIANT }}
+        working-directory: ZWRT
+        run: |
+          set -o pipefail
+          # 上游树本身有约 170 条 Kconfig 递归依赖（v1 只选 target 也存在，rc=0 不算失败），
+          # 解析顺序偶尔会丢掉 prompt 被隐藏的符号，所以带一次重试。
+          case "$VARIANT" in
+            full-mwan3) EXTRA_PKGS="mwan3 luci-app-mwan3" ;;
+            full-maofan) EXTRA_PKGS="luci-theme-maofan luci-app-maofan maofan-data maofan-stun" ;;
+            *) echo "::error::未知 VARIANT: $VARIANT"; exit 1 ;;
+          esac
+
+          # 按变体追加的 CONFIG_PACKAGE_*（.config 与重试追加共用）
+          emit_variant_config() {
+            case "$VARIANT" in
+              full-mwan3)
+                echo '# 追加：mwan3 多拨 / 负载均衡（2 个包）'
+                echo 'CONFIG_PACKAGE_mwan3=y'
+                echo 'CONFIG_PACKAGE_luci-app-mwan3=y'
+                ;;
+              full-maofan)
+                echo '# 追加：MaoFan（猫鼬 / 猫点饭）主题与家庭网络仪表盘（4 个包）'
+                echo 'CONFIG_PACKAGE_luci-theme-maofan=y'
+                echo 'CONFIG_PACKAGE_luci-app-maofan=y'
+                echo 'CONFIG_PACKAGE_maofan-data=y'
+                echo 'CONFIG_PACKAGE_maofan-stun=y'
+                ;;
+            esac
+          }
+
+          {
+            cat <<EOF
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y
+          # full 版不生成 initramfs.itb（仅 plain 版生成）；该 symbol 在本 target 默认 y，必须显式关闭
+          # CONFIG_TARGET_ROOTFS_INITRAMFS is not set
+
+          # DEVEL 用来让 BPF_TOOLCHAIN 这个 choice 的 prompt 显形，否则会被强制回默认
+          # 的「源码编译 LLVM」（USE_LLVM_BUILD），多花一小时且吃磁盘
+          CONFIG_DEVEL=y
+          CONFIG_CCACHE=y
+          CONFIG_BPF_TOOLCHAIN_HOST=y
+
+          # dae 的 eBPF 程序需要内核 BTF；DEBUG_INFO_REDUCED 必须关掉，否则 BTF 生不出来
+          CONFIG_KERNEL_DEBUG_INFO=y
+          # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
+          CONFIG_KERNEL_DEBUG_INFO_BTF=y
+          # CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES is not set
+          CONFIG_KERNEL_BPF_EVENTS=y
+
+          # 插件：full 基础 12 个包 + 变体追加（full-mwan3 追加 2 个 / full-maofan 追加 4 个）
+          CONFIG_PACKAGE_luci-app-zte-iptv=y
+          CONFIG_PACKAGE_zte-iptv-omcproxy=y
+          CONFIG_PACKAGE_zte-iptv-msd=y
+          CONFIG_PACKAGE_luci-app-prism=y
+          CONFIG_PACKAGE_luci-app-flowproxy=y
+          CONFIG_PACKAGE_dae=y
+          CONFIG_PACKAGE_mcfast=y
+          CONFIG_PACKAGE_luci-app-lumen=y
+          CONFIG_PACKAGE_luci-app-zte-mesh=y
+          CONFIG_PACKAGE_zte-meshd=y
+          CONFIG_PACKAGE_luci-app-zte-audit=y
+          CONFIG_PACKAGE_zte-audit=y
+          EOF
+            emit_variant_config
+          } > .config
+
+          check() {
+            echo "--- 关键符号"
+            grep -E '^CONFIG_(TARGET_zte|DEVEL|CCACHE|BPF_TOOLCHAIN|HAS_BPF|NEED_BPF|USE_LLVM|KERNEL_DEBUG_INFO|KERNEL_BPF_EVENTS|PACKAGE_mwan3|PACKAGE_luci-app-mwan3|PACKAGE_luci-theme-maofan|PACKAGE_luci-app-maofan|PACKAGE_maofan-data|PACKAGE_maofan-stun)' .config | sort
+            echo "--- 逐个校验"
+            FAIL=0
+            for sym in \
+              CONFIG_PACKAGE_luci-app-zte-iptv \
+              CONFIG_PACKAGE_zte-iptv-omcproxy \
+              CONFIG_PACKAGE_zte-iptv-msd \
+              CONFIG_PACKAGE_luci-app-prism \
+              CONFIG_PACKAGE_luci-app-flowproxy \
+              CONFIG_PACKAGE_dae \
+              CONFIG_PACKAGE_mcfast \
+              CONFIG_PACKAGE_luci-app-lumen \
+              CONFIG_PACKAGE_luci-app-zte-mesh \
+              CONFIG_PACKAGE_zte-meshd \
+              CONFIG_PACKAGE_luci-app-zte-audit \
+              CONFIG_PACKAGE_zte-audit \
+              $(for p in $EXTRA_PKGS; do echo "CONFIG_PACKAGE_$p"; done) \
+              CONFIG_BPF_TOOLCHAIN_HOST \
+              CONFIG_CCACHE \
+              CONFIG_KERNEL_DEBUG_INFO_BTF
+            do
+              if grep -qx "${sym}=y" .config; then
+                echo "OK   ${sym}"
+              else
+                echo "MISS ${sym}"
+                FAIL=1
+              fi
+            done
+            if grep -qx 'CONFIG_USE_LLVM_BUILD=y' .config; then
+              echo "BAD  回退到源码编译 LLVM（CONFIG_USE_LLVM_BUILD=y）"
+              FAIL=1
+            fi
+            if grep -qx 'CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config; then
+              echo "BAD  CONFIG_TARGET_ROOTFS_INITRAMFS=y（full 版不应生成 initramfs.itb）"
+              FAIL=1
+            else
+              echo "OK   CONFIG_TARGET_ROOTFS_INITRAMFS 未启用（不生成 initramfs.itb）"
+            fi
+            return $FAIL
+          }
+
+          make defconfig 2>&1 | tee defconfig.log
+          echo "--- defconfig WARNING"
+          grep -i '^warning' defconfig.log || echo "(无)"
+
+          if ! check; then
+            echo "==> 第一轮有符号被 Kconfig 丢弃，追加后重跑一次 defconfig"
+            {
+              cat <<EOF
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y
+          # full 版不生成 initramfs.itb（仅 plain 版生成）；该 symbol 在本 target 默认 y，必须显式关闭
+          # CONFIG_TARGET_ROOTFS_INITRAMFS is not set
+
+          # DEVEL 用来让 BPF_TOOLCHAIN 这个 choice 的 prompt 显形，否则会被强制回默认
+          # 的「源码编译 LLVM」（USE_LLVM_BUILD），多花一小时且吃磁盘
+          CONFIG_DEVEL=y
+          CONFIG_CCACHE=y
+          CONFIG_BPF_TOOLCHAIN_HOST=y
+
+          # dae 的 eBPF 程序需要内核 BTF；DEBUG_INFO_REDUCED 必须关掉，否则 BTF 生不出来
+          CONFIG_KERNEL_DEBUG_INFO=y
+          # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
+          CONFIG_KERNEL_DEBUG_INFO_BTF=y
+          # CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES is not set
+          CONFIG_KERNEL_BPF_EVENTS=y
+
+          # 插件：full 基础 12 个包 + 变体追加
+          CONFIG_PACKAGE_luci-app-zte-iptv=y
+          CONFIG_PACKAGE_zte-iptv-omcproxy=y
+          CONFIG_PACKAGE_zte-iptv-msd=y
+          CONFIG_PACKAGE_luci-app-prism=y
+          CONFIG_PACKAGE_luci-app-flowproxy=y
+          CONFIG_PACKAGE_dae=y
+          CONFIG_PACKAGE_mcfast=y
+          CONFIG_PACKAGE_luci-app-lumen=y
+          CONFIG_PACKAGE_luci-app-zte-mesh=y
+          CONFIG_PACKAGE_zte-meshd=y
+          CONFIG_PACKAGE_luci-app-zte-audit=y
+          CONFIG_PACKAGE_zte-audit=y
+          EOF
+              emit_variant_config
+            } >> .config
+            make defconfig 2>&1 | tee -a defconfig.log
+            if ! check; then
+              echo "::error::关键符号第二轮仍未生效，停止构建（见 defconfig.log）"
+              exit 1
+            fi
+          fi
+          echo "✓ 全部关键符号就绪（${VARIANT}）"
+
+      - name: Download sources
+        working-directory: ZWRT
+        run: make -j"$(nproc)" download
+
+      - name: Build firmware
+        working-directory: ZWRT
+        run: |
+          set -o pipefail
+          ccache -z || true
+          make -j"$(nproc)" 2>&1 | tee build.log
+          echo "===== ccache 命中率统计 ====="
+          ccache -s || true
+          df -h /
+
+      - name: Verify kernel BTF and image packages
+        working-directory: ZWRT
+        run: |
+          # README 约定：BTF 与该变体全部包（full-mwan3 14 个 / full-maofan 16 个）缺一即失败
+          case "$VARIANT" in
+            full-mwan3) EXTRA_PKGS="mwan3 luci-app-mwan3"; EXPECT=14 ;;
+            full-maofan) EXTRA_PKGS="luci-theme-maofan luci-app-maofan maofan-data maofan-stun"; EXPECT=16 ;;
+            *) echo "::error::未知 VARIANT: $VARIANT"; exit 1 ;;
+          esac
+          kcfg=$(find build_dir -maxdepth 4 -name ".config" -path "*linux*" | head -1)
+          echo "kernel config: $kcfg"
+          if [ -z "$kcfg" ]; then
+            echo "::error::未找到内核 .config，无法确认 BTF 是否生效"
+            exit 1
+          fi
+          if grep -qx 'CONFIG_DEBUG_INFO_BTF=y' "$kcfg"; then
+            echo "OK   内核已启用 BTF（dae 可用）"
+          else
+            echo "::error::内核 BTF 未生效（CONFIG_DEBUG_INFO_BTF 缺失），dae 的 eBPF 功能不可用"
+            exit 1
+          fi
+
+          man=$(find bin/targets -type f -name '*.manifest' ! -path '*/packages/*' | head -1)
+          echo "manifest: $man"
+          if [ -z "$man" ]; then
+            echo "::error::未找到镜像 manifest，无法校验插件是否进镜像"
+            exit 1
+          fi
+          cat "$man"
+          PKGS="luci-app-zte-iptv zte-iptv-omcproxy zte-iptv-msd luci-app-prism luci-app-flowproxy dae mcfast luci-app-lumen luci-app-zte-mesh zte-meshd luci-app-zte-audit zte-audit $EXTRA_PKGS"
+          cnt=0
+          for p in $PKGS; do
+            if grep -qE "^${p} " "$man"; then
+              echo "OK   镜像包含 $p"
+              cnt=$((cnt + 1))
+            else
+              echo "::error::镜像里没有 $p"
+              exit 1
+            fi
+          done
+          if [ "$cnt" -ne "$EXPECT" ]; then
+            echo "::error::包数量不符：期望 ${EXPECT}，实际 ${cnt}"
+            exit 1
+          fi
+          echo "✓ manifest 已包含全部 ${EXPECT} 个包（${VARIANT}）"
+
+      - name: Collect images
+        working-directory: ZWRT
+        run: |
+          mkdir -p ../out
+          find bin/targets -type f -print | sort
+          # 收集 sysupgrade 固件（full 变体不打包 initramfs.itb）与 manifest、profiles.json（sha256sums 在打包步骤重新生成）
+          find bin/targets -type f -name '*sysupgrade*' \
+            -exec cp -v {} ../out/ \;
+          # 固件文件名统一加 -<变体> 后缀（-full-mwan3 / -full-maofan），与官方仓库的 plain / full / audit 产物区分
+          (
+            cd ../out
+            for f in *; do
+              base="${f%.*}"; ext="${f##*.}"
+              if [ "$base" = "$f" ]; then
+                mv "$f" "${f}-${VARIANT}"
+              else
+                mv "$f" "${base}-${VARIANT}.${ext}"
+              fi
+            done
+          )
+          # 收集镜像 manifest（排除 packages/ 下的 Packages.manifest）与 profiles.json
+          MAN=$(find bin/targets -type f -name '*.manifest' ! -path '*/packages/*' | head -1)
+          test -n "$MAN" || { echo "::error::未找到镜像 manifest"; exit 1; }
+          PROF=$(find bin/targets -type f -name 'profiles.json' ! -path '*/packages/*' | head -1)
+          test -n "$PROF" || { echo "::error::未找到 profiles.json"; exit 1; }
+          cp -v "$MAN" "$PROF" ../out/
+          ls -lh ../out
+          echo "IMAGE_COUNT=$(find ../out -maxdepth 1 -type f \( -name '*.bin' -o -name '*.itb' \) | wc -l)" >> "$GITHUB_ENV"
+
+      - name: Package firmware and write metadata
+        working-directory: ZWRT
+        run: |
+          python3 ../.github/scripts/package_artifacts.py --out ../out --device "$DEVICE" --variant "$VARIANT"
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zwrt-${{ env.DEVICE_LABEL }}-${{ env.VARIANT }}-${{ steps.clone.outputs.upstream_sha }}
+          path: |
+            out/*.zip
+            out/meta-*.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ github.run_number }}-${{ matrix.device }}-${{ matrix.variant }}
+          path: |
+            ZWRT/build.log
+            ZWRT/defconfig.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### ZWRT ${DEVICE_LABEL} / ${VARIANT} 构建"
+            echo ""
+            echo "- 上游: \`${UPSTREAM}@${UPSTREAM_SHA}\`"
+            echo "- 设备: \`${DEVICE}\`"
+            echo "- 结果: ${{ job.status }}"
+            echo "- 产物数: ${IMAGE_COUNT:-0}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # 发布阶段：等矩阵里所有构建完成，一次性合并发布到同一 Release
+  # 与旧的 4 个单变体工作流共用同一把发布锁（publish-full-release）
+  publish:
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    concurrency:
+      group: publish-full-release
+      cancel-in-progress: false
+    env:
+      UPSTREAM_SHA: ${{ needs.build.outputs.upstream_sha }}
+      TAG_DATE: ${{ needs.build.outputs.tag_date }}
+      TAG_PREFIX: zwrt-full
+      RELEASE_TITLE: ZWRT (SG350H/F7005MV3)
+      MULTI_VARIANTS: "1"
+      # 聚合发布没有单一机型/变体；notes 按 Release 里的资产名自动识别，这两个仅满足脚本必填参数
+      DEVICE: multi
+      DEVICE_LABEL: multi
+
+    steps:
+      - name: Checkout build repo (make_notes.py 等仓库内脚本依赖此步骤)
+        uses: actions/checkout@v4
+
+      - name: Prune old caches (按分组各保留最新 1 份)
+        # 缓存配额每仓库 10GB：dl 按「机型+变体」、ccache 按「机型」分组，每组只留最新 1 份
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: python3 .github/scripts/prune_caches.py "$REPO"
+
+      - name: Download all firmware artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: zwrt-*-${{ needs.build.outputs.upstream_sha }}
+          path: out
+          merge-multiple: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CUSTOM_TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: bash .github/scripts/publish_release.sh
+
+      - name: Keep newest 3 releases
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: bash .github/scripts/prune_releases.sh
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### ZWRT full 系列 聚合发布"
+            echo ""
+            echo "- 变体: \`${{ inputs.variant || 'both' }}\`"
+            echo "- 结果: ${{ job.status }}"
+            echo "- Release: ${RELEASE_TAG:-（未发布）}"
+          } >> "$GITHUB_STEP_SUMMARY"
