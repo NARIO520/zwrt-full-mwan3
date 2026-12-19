@@ -5,7 +5,8 @@ name: Build ZWRT full series (SG350H/F7005MV3 · mwan3/MaoFan)
 #   full + mwan3（13 个包）   = full 基础 7 组 11 个包 + luci-app-mwan3/mwan3 2 个包（dl12345 纯 nftables 重构版）
 #   full + MaoFan（15 个包）  = full 基础 7 组 11 个包 + MaoFan 主题 4 个包（huladabang/luci-theme-maofan，固定提交）
 # workflow_dispatch 可用 variant 选择只编某一个变体（默认 both 全编）；
-# schedule 每天北京时间 03:10（UTC 19:10）自动触发，等同 variant=both、自动 tag，用上游 next 最新提交。
+# schedule 每天北京时间 03:10（UTC 19:10）自动触发，等同 variant=both、自动 tag，用上游 next 最新提交；
+# 定时触发时若上游 next 最新提交已有 4 个 zip 齐全的 Release，则跳过本次编译（手动 / push 不跳过）。
 # 与旧的 4 个单变体工作流（build-*-full-mwan3 / build-*-full-maofan）共存：
 #   - 构建并发组与旧工作流同名（build-<机型短名>-<变体>），同一组合不会同时重复编译
 #   - 发布锁同为 publish-full-release，串行合并到同一个 Release（tag 前缀 zwrt-full）
@@ -56,6 +57,7 @@ jobs:
     runs-on: ubuntu-22.04
     outputs:
       variants: ${{ steps.set.outputs.variants }}
+      skip: ${{ steps.skip.outputs.skip }}
     steps:
       - name: Resolve variant matrix
         id: set
@@ -67,8 +69,80 @@ jobs:
           esac
           echo "本次变体: $(grep '^variants=' "$GITHUB_OUTPUT" | cut -d= -f2-)"
 
+      - name: Check upstream update (skip schedule build when already published)
+        id: skip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          # 仅定时触发（schedule）检查：上游 next 最新提交若已有 4 个 zip 齐全的 Release，则跳过本次编译
+          # 手动触发（workflow_dispatch）与 push 不跳过，可用于强制重编或补全资产
+          if [ "$EVENT_NAME" != "schedule" ]; then
+            echo "事件: $EVENT_NAME（非定时触发），不跳过"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          UP_SHA=$(git ls-remote "https://github.com/${UPSTREAM}.git" "refs/heads/${UPSTREAM_REF}" | awk '{print $1}')
+          if [ -z "$UP_SHA" ]; then
+            echo "::warning::无法获取上游 ${UPSTREAM}@${UPSTREAM_REF} 最新提交，继续编译"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "上游最新提交: ${UP_SHA}"
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=20" > /tmp/releases.json 2>/dev/null \
+            || echo '[]' > /tmp/releases.json
+          RESULT=$(python3 - "$UP_SHA" /tmp/releases.json <<'PY'
+          import json, re, sys
+
+          sha, path = sys.argv[1], sys.argv[2]
+          try:
+              rels = json.load(open(path))
+          except Exception:
+              rels = []
+          combos = [
+              ("star_sg350h", "full-mwan3"),
+              ("star_sg350h", "full-maofan"),
+              ("zte_f7005mv3", "full-mwan3"),
+              ("zte_f7005mv3", "full-maofan"),
+          ]
+          for r in rels:
+              if r.get("draft"):
+                  continue
+              tag = r.get("tag_name") or ""
+              suffix = tag.rsplit("-", 1)[-1]
+              if not (re.fullmatch(r"[0-9a-f]{7,40}", suffix) and sha.startswith(suffix)):
+                  continue
+              names = [a.get("name", "") for a in (r.get("assets") or [])]
+              if all(any(d in n and n.endswith(f"-{v}.zip") for n in names) for d, v in combos):
+                  print(f"SKIP:{tag}")
+              else:
+                  print(f"BUILD:Release {tag} 资产不齐（需 4 个 zip）")
+              sys.exit(0)
+          print("BUILD:上游最新提交尚无对应 Release")
+          PY
+          )
+          echo "$RESULT"
+          case "$RESULT" in
+            SKIP:*)
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "::notice::上游 ${UP_SHA:0:7} 已编译并发布（${RESULT#SKIP:}），本次定时编译跳过"
+              {
+                echo "### 定时编译已跳过：上游无更新"
+                echo ""
+                echo "- 上游 \`${UPSTREAM}@${UPSTREAM_REF}\` 最新提交: \`${UP_SHA:0:7}\`"
+                echo "- 已有完整资产的 Release: \`${RESULT#SKIP:}\`"
+                echo "- 跳过 build / publish"
+              } >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo "skip=false" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+
   build:
     needs: prepare
+    # prepare 判定上游无新提交且已发布完整资产时跳过（仅 schedule 触发会设为 true）
+    if: needs.prepare.outputs.skip != 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 355
     strategy:
@@ -553,7 +627,8 @@ jobs:
   # 发布阶段：等矩阵里所有构建完成，一次性合并发布到同一 Release
   # 与旧的 4 个单变体工作流共用同一把发布锁（publish-full-release）
   publish:
-    needs: build
+    needs: [prepare, build]
+    if: needs.prepare.outputs.skip != 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     concurrency:
