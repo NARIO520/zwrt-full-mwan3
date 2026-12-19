@@ -2,8 +2,8 @@ name: Build ZWRT full series (SG350H/F7005MV3 · mwan3/MaoFan)
 
 # 一个工作流编完 full 系列全部变体：两机型 × 两变体 = 4 个组合（矩阵并行），
 # 最后在同一个 publish job 里一次性合并发布到共用的 Release：
-#   full + mwan3（14 个包）   = full 基础 8 组 12 个包 + liuci-app-mwan3/mwan3 2 个包（dl12345 纯 nftables 重构版）
-#   full + MaoFan（16 个包）  = full 基础 8 组 12 个包 + MaoFan 主题 4 个包（huladabang/luci-theme-maofan，固定提交）
+#   full + mwan3（13 个包）   = full 基础 7 组 11 个包 + luci-app-mwan3/mwan3 2 个包（dl12345 纯 nftables 重构版）
+#   full + MaoFan（15 个包）  = full 基础 7 组 11 个包 + MaoFan 主题 4 个包（huladabang/luci-theme-maofan，固定提交）
 # workflow_dispatch 可用 variant 选择只编某一个变体（默认 both 全编）。
 # 与旧的 4 个单变体工作流（build-*-full-mwan3 / build-*-full-maofan）共存：
 #   - 构建并发组与旧工作流同名（build-<机型短名>-<变体>），同一组合不会同时重复编译
@@ -123,7 +123,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential clang llvm lld dwarves \
+            build-essential clang llvm lld \
             flex bison g++ gawk gcc-multilib g++-multilib \
             gettext git libncurses-dev libssl-dev python3-distutils \
             python3-setuptools rsync unzip zlib1g-dev file wget curl \
@@ -135,7 +135,6 @@ jobs:
           for t in clang llc opt llvm-dis llvm-strip; do
             printf '%-12s %s\n' "$t" "$(command -v $t || echo MISSING)"
           done
-          pahole --version || true
           df -h /
 
       - name: Clone upstream ${{ env.UPSTREAM }}
@@ -329,20 +328,14 @@ jobs:
           CONFIG_CCACHE=y
           CONFIG_BPF_TOOLCHAIN_HOST=y
 
-          # dae 的 eBPF 程序需要内核 BTF；DEBUG_INFO_REDUCED 必须关掉，否则 BTF 生不出来
-          CONFIG_KERNEL_DEBUG_INFO=y
-          # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
-          CONFIG_KERNEL_DEBUG_INFO_BTF=y
-          # CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES is not set
-          CONFIG_KERNEL_BPF_EVENTS=y
+          # mcfast 的 eBPF 仅需宿主 LLVM + bpf-headers，不依赖内核 BTF（上游 target 默认关闭 BTF）
 
-          # 插件：full 基础 12 个包 + 变体追加（full-mwan3 追加 2 个 / full-maofan 追加 4 个）
+          # 插件：full 基础 11 个包 + 变体追加（full-mwan3 追加 2 个 / full-maofan 追加 4 个）
           CONFIG_PACKAGE_luci-app-zte-iptv=y
           CONFIG_PACKAGE_zte-iptv-omcproxy=y
           CONFIG_PACKAGE_zte-iptv-msd=y
           CONFIG_PACKAGE_luci-app-prism=y
           CONFIG_PACKAGE_luci-app-flowproxy=y
-          CONFIG_PACKAGE_dae=y
           CONFIG_PACKAGE_mcfast=y
           CONFIG_PACKAGE_luci-app-lumen=y
           CONFIG_PACKAGE_luci-app-zte-mesh=y
@@ -355,7 +348,7 @@ jobs:
 
           check() {
             echo "--- 关键符号"
-            grep -E '^CONFIG_(TARGET_zte|DEVEL|CCACHE|BPF_TOOLCHAIN|HAS_BPF|NEED_BPF|USE_LLVM|KERNEL_DEBUG_INFO|KERNEL_BPF_EVENTS|PACKAGE_mwan3|PACKAGE_luci-app-mwan3|PACKAGE_luci-theme-maofan|PACKAGE_luci-app-maofan|PACKAGE_maofan-data|PACKAGE_maofan-stun)' .config | sort
+            grep -E '^CONFIG_(TARGET_zte|DEVEL|CCACHE|BPF_TOOLCHAIN|HAS_BPF|NEED_BPF|USE_LLVM|PACKAGE_mwan3|PACKAGE_luci-app-mwan3|PACKAGE_luci-theme-maofan|PACKAGE_luci-app-maofan|PACKAGE_maofan-data|PACKAGE_maofan-stun)' .config | sort
             echo "--- 逐个校验"
             FAIL=0
             for sym in \
@@ -364,7 +357,6 @@ jobs:
               CONFIG_PACKAGE_zte-iptv-msd \
               CONFIG_PACKAGE_luci-app-prism \
               CONFIG_PACKAGE_luci-app-flowproxy \
-              CONFIG_PACKAGE_dae \
               CONFIG_PACKAGE_mcfast \
               CONFIG_PACKAGE_luci-app-lumen \
               CONFIG_PACKAGE_luci-app-zte-mesh \
@@ -373,8 +365,7 @@ jobs:
               CONFIG_PACKAGE_zte-audit \
               $(for p in $EXTRA_PKGS; do echo "CONFIG_PACKAGE_$p"; done) \
               CONFIG_BPF_TOOLCHAIN_HOST \
-              CONFIG_CCACHE \
-              CONFIG_KERNEL_DEBUG_INFO_BTF
+              CONFIG_CCACHE
             do
               if grep -qx "${sym}=y" .config; then
                 echo "OK   ${sym}"
@@ -416,20 +407,14 @@ jobs:
           CONFIG_CCACHE=y
           CONFIG_BPF_TOOLCHAIN_HOST=y
 
-          # dae 的 eBPF 程序需要内核 BTF；DEBUG_INFO_REDUCED 必须关掉，否则 BTF 生不出来
-          CONFIG_KERNEL_DEBUG_INFO=y
-          # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
-          CONFIG_KERNEL_DEBUG_INFO_BTF=y
-          # CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES is not set
-          CONFIG_KERNEL_BPF_EVENTS=y
+          # mcfast 的 eBPF 仅需宿主 LLVM + bpf-headers，不依赖内核 BTF（上游 target 默认关闭 BTF）
 
-          # 插件：full 基础 12 个包 + 变体追加
+          # 插件：full 基础 11 个包 + 变体追加
           CONFIG_PACKAGE_luci-app-zte-iptv=y
           CONFIG_PACKAGE_zte-iptv-omcproxy=y
           CONFIG_PACKAGE_zte-iptv-msd=y
           CONFIG_PACKAGE_luci-app-prism=y
           CONFIG_PACKAGE_luci-app-flowproxy=y
-          CONFIG_PACKAGE_dae=y
           CONFIG_PACKAGE_mcfast=y
           CONFIG_PACKAGE_luci-app-lumen=y
           CONFIG_PACKAGE_luci-app-zte-mesh=y
@@ -461,28 +446,15 @@ jobs:
           ccache -s || true
           df -h /
 
-      - name: Verify kernel BTF and image packages
+      - name: Verify image packages
         working-directory: ZWRT
         run: |
-          # README 约定：BTF 与该变体全部包（full-mwan3 14 个 / full-maofan 16 个）缺一即失败
+          # README 约定：该变体全部包（full-mwan3 13 个 / full-maofan 15 个）缺一即失败
           case "$VARIANT" in
-            full-mwan3) EXTRA_PKGS="mwan3 luci-app-mwan3"; EXPECT=14 ;;
-            full-maofan) EXTRA_PKGS="luci-theme-maofan luci-app-maofan maofan-data maofan-stun"; EXPECT=16 ;;
+            full-mwan3) EXTRA_PKGS="mwan3 luci-app-mwan3"; EXPECT=13 ;;
+            full-maofan) EXTRA_PKGS="luci-theme-maofan luci-app-maofan maofan-data maofan-stun"; EXPECT=15 ;;
             *) echo "::error::未知 VARIANT: $VARIANT"; exit 1 ;;
           esac
-          kcfg=$(find build_dir -maxdepth 4 -name ".config" -path "*linux*" | head -1)
-          echo "kernel config: $kcfg"
-          if [ -z "$kcfg" ]; then
-            echo "::error::未找到内核 .config，无法确认 BTF 是否生效"
-            exit 1
-          fi
-          if grep -qx 'CONFIG_DEBUG_INFO_BTF=y' "$kcfg"; then
-            echo "OK   内核已启用 BTF（dae 可用）"
-          else
-            echo "::error::内核 BTF 未生效（CONFIG_DEBUG_INFO_BTF 缺失），dae 的 eBPF 功能不可用"
-            exit 1
-          fi
-
           man=$(find bin/targets -type f -name '*.manifest' ! -path '*/packages/*' | head -1)
           echo "manifest: $man"
           if [ -z "$man" ]; then
@@ -490,7 +462,7 @@ jobs:
             exit 1
           fi
           cat "$man"
-          PKGS="luci-app-zte-iptv zte-iptv-omcproxy zte-iptv-msd luci-app-prism luci-app-flowproxy dae mcfast luci-app-lumen luci-app-zte-mesh zte-meshd luci-app-zte-audit zte-audit $EXTRA_PKGS"
+          PKGS="luci-app-zte-iptv zte-iptv-omcproxy zte-iptv-msd luci-app-prism luci-app-flowproxy mcfast luci-app-lumen luci-app-zte-mesh zte-meshd luci-app-zte-audit zte-audit $EXTRA_PKGS"
           cnt=0
           for p in $PKGS; do
             if grep -qE "^${p} " "$man"; then

@@ -8,11 +8,11 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 
 | 工作流 | 机型 | 变体 | 包数 |
 |---|---|---|---|
-| `Build ZWRT full series (SG350H/F7005MV3 · mwan3/MaoFan)` **（合并版，推荐）** | 两机型矩阵并行（`star_sg350h` / `zte_f7005mv3`） | `both`（默认）/ 可选 `full-mwan3` / `full-maofan` | 14 / 16 |
-| `Build ZWRT SG350H full + mwan3 (14 plugins)` | `star_sg350h`（SG350H） | `full-mwan3` | 14 |
-| `Build ZWRT F7005MV3 full + mwan3 (14 plugins)` | `zte_f7005mv3`（F7005MV3） | `full-mwan3` | 14 |
-| `Build ZWRT SG350H full + MaoFan (16 packages)` | `star_sg350h`（SG350H） | `full-maofan` | 16 |
-| `Build ZWRT F7005MV3 full + MaoFan (16 packages)` | `zte_f7005mv3`（F7005MV3） | `full-maofan` | 16 |
+| `Build ZWRT full series (SG350H/F7005MV3 · mwan3/MaoFan)` **（合并版，推荐）** | 两机型矩阵并行（`star_sg350h` / `zte_f7005mv3`） | `both`（默认）/ 可选 `full-mwan3` / `full-maofan` | 13 / 15 |
+| `Build ZWRT SG350H full + mwan3 (13 plugins)` | `star_sg350h`（SG350H） | `full-mwan3` | 13 |
+| `Build ZWRT F7005MV3 full + mwan3 (13 plugins)` | `zte_f7005mv3`（F7005MV3） | `full-mwan3` | 13 |
+| `Build ZWRT SG350H full + MaoFan (15 packages)` | `star_sg350h`（SG350H） | `full-maofan` | 15 |
+| `Build ZWRT F7005MV3 full + MaoFan (15 packages)` | `zte_f7005mv3`（F7005MV3） | `full-maofan` | 15 |
 
 - **合并版工作流**：一次 Run workflow 用矩阵并行编完所选变体的两个机型（默认 `both` = 4 个构建），等全部完成后再由单个 publish job 一次性上传全部 zip 并重写说明，不存在多发布抢锁问题；构建并发组与旧单变体工作流同名（`build-<机型短名>-<变体>`），同一组合不会被重复并行编译
 - 四个单变体工作流仍保留可用，与合并版**共用同一 Release**，tag 统一为 `zwrt-full-<上游提交日期>-<sha>`（自定义 tag 时请填同一个值）；同一上游提交下四种构建的资产会合并在同一份 Release 里（最多 4 个 zip）
@@ -25,32 +25,31 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 
 ## 编译内容
 
-在 ZWRT full 版的 8 组 12 个插件基础上，两个变体各自追加：
+在 ZWRT full 版的 7 组 11 个插件基础上，两个变体各自追加：
 
-- **full + mwan3**（共 9 组 14 个包）：额外加入 mwan3 多拨 / 负载均衡（2 个包），即 `luci-app-mwan3` + `mwan3`
-- **full + MaoFan**（共 9 组 16 个包）：额外加入 MaoFan（猫鼬 / 猫点饭）主题与家庭网络仪表盘（4 个包），来自 [huladabang/luci-theme-maofan](https://github.com/huladabang/luci-theme-maofan)，固定提交 `fbabd51`，Apache-2.0，首次启动默认启用主题（可在 LuCI 中切换）
+- **full + mwan3**（共 8 组 13 个包）：额外加入 mwan3 多拨 / 负载均衡（2 个包），即 `luci-app-mwan3` + `mwan3`
+- **full + MaoFan**（共 8 组 15 个包）：额外加入 MaoFan（猫鼬 / 猫点饭）主题与家庭网络仪表盘（4 个包），来自 [huladabang/luci-theme-maofan](https://github.com/huladabang/luci-theme-maofan)，固定提交 `fbabd51`，Apache-2.0，首次启动默认启用主题（可在 LuCI 中切换）
 
-共用的 full 基础 8 组 12 个包：
+共用的 full 基础 7 组 11 个包：
 
 - `luci-app-zte-iptv` + `zte-iptv-omcproxy` + `zte-iptv-msd` — ZTE IPTV（二层桥 / fw4 组播代理 / MSD Hub）
 - `luci-app-prism` — 轻量透明代理路由 + NPU TUN 直通
 - `luci-app-flowproxy` — FlowProxy 流量分流
-- `dae` — eBPF 透明代理
 - `mcfast` — 组播入口 eBPF 快转
 - `luci-app-lumen` — 轻量纯 C 边缘网关（DNS/DDNS/ACME/TLS 反代/中继）
 - `luci-app-zte-mesh` + `zte-meshd` — 统一 Wi-Fi Mesh / 多 OEM 直接入网 / FTTR 控制器
 - `luci-app-zte-audit` + `zte-audit` — NPU 协调 L7 行为审计（QUICv2 数据面 / SQM mark / 流式快照）
 
-**full + mwan3 追加（2 个包，共 14 个包）**
+**full + mwan3 追加（2 个包，共 13 个包）**
 
 - `luci-app-mwan3` + `mwan3` — **MWAN3 多拨 / 负载均衡与故障切换**（使用 [dl12345/mwan3](https://github.com/dl12345/mwan3) 的**纯 nftables 重构版** `openwrt-25.12` 分支，mwan3 3.6.x，替换 feeds 自带的旧版 2.12.x iptables-nft 实现）
 
-**full + MaoFan 追加（4 个包，共 16 个包）**
+**full + MaoFan 追加（4 个包，共 15 个包）**
 
 - `luci-theme-maofan` + `luci-app-maofan` + `maofan-data` + `maofan-stun` — **MaoFan（猫鼬 / 猫点饭）主题与家庭网络仪表盘**（固定提交 `fbabd51`，Apache-2.0；首次启动默认启用主题，可在 LuCI 中切换；不额外引入 `nlbwmon` 时自动使用内核 conntrack 统计）
 
-为支持 eBPF 额外启用宿主 LLVM 工具链（`CONFIG_BPF_TOOLCHAIN_HOST=y`）与内核 `CONFIG_KERNEL_DEBUG_INFO_BTF=y`；
-编译后会强制校验 manifest 中对应变体的包全部进镜像（14 个 / 16 个）、内核 BTF 已落地，缺一即失败。
+为支持 `mcfast` 的 eBPF 编译启用宿主 LLVM 工具链（`CONFIG_BPF_TOOLCHAIN_HOST=y`，不依赖内核 BTF）；
+编译后会强制校验 manifest 中对应变体的包全部进镜像（13 个 / 15 个），缺一即失败。
 
 > 两个 full 变体（`full-mwan3` / `full-maofan`）可由合并版一次构建，也可用四个单变体工作流分别构建；各自是独立构建产物，互不包含对方追加的包。
 

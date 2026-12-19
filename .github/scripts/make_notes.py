@@ -25,7 +25,6 @@ BASE_GROUPS = [
     "`luci-app-zte-iptv` + `zte-iptv-omcproxy` + `zte-iptv-msd` — ZTE IPTV（二层桥 / fw4 组播代理 / MSD Hub）",
     "`luci-app-prism` — 轻量透明代理路由 + NPU TUN 直通",
     "`luci-app-flowproxy` — FlowProxy 流量分流",
-    "`dae` — eBPF 透明代理（内核已启用 BTF）",
     "`mcfast` — 组播入口 eBPF 快转",
     "`luci-app-lumen` — 轻量纯 C 边缘网关（DNS/DDNS/ACME/TLS 反代/中继）",
     "`luci-app-zte-mesh` + `zte-meshd` — 统一 Wi-Fi Mesh / 多 OEM 直接入网 / FTTR 控制器",
@@ -36,10 +35,11 @@ MWAN3_GROUP = "`luci-app-mwan3` + `mwan3` — MWAN3 多拨 / 负载均衡与故�
 
 MAOFAN_GROUP = "`luci-theme-maofan` + `luci-app-maofan` + `maofan-data` + `maofan-stun` — MaoFan（猫鼬 / 猫点饭）主题与家庭网络仪表盘（固定提交 `fbabd51`，默认启用主题，Apache-2.0）"
 
-# 变体 → 显示名 / 在 full 基础 8 组 12 个包之外追加的插件组 / 总包数
+# 变体 → 显示名 / 在 full 基础之外追加的插件组 / 总包数
+BASE_PACKAGES = 11
 VARIANTS = {
-    "full-mwan3": {"label": "full + mwan3", "extra": [MWAN3_GROUP], "extra_packages": 2, "packages": 14},
-    "full-maofan": {"label": "full + MaoFan", "extra": [MAOFAN_GROUP], "extra_packages": 4, "packages": 16},
+    "full-mwan3": {"label": "full + mwan3", "extra": [MWAN3_GROUP], "extra_packages": 2, "packages": 13},
+    "full-maofan": {"label": "full + MaoFan", "extra": [MAOFAN_GROUP], "extra_packages": 4, "packages": 15},
 }
 
 
@@ -197,7 +197,7 @@ def main() -> int:
     else:
         lines.append("### 插件")
         lines.append("")
-        lines.append("**共用 full 基础（8 组 12 个包）**")
+        lines.append(f"**共用 full 基础（{len(BASE_GROUPS)} 组 {BASE_PACKAGES} 个包）**")
         lines.append("")
         lines.extend(f"- {g}" for g in BASE_GROUPS)
         lines.append("")
@@ -208,7 +208,7 @@ def main() -> int:
             lines.extend(f"- {g}" for g in info["extra"])
             lines.append("")
     pkg_desc = " / ".join(f"{VARIANTS[v]['packages']} 个包（{VARIANTS[v]['label']}）" for v in found)
-    lines.append(f"> 编译后已校验 manifest 包含全部：{pkg_desc}，内核 `CONFIG_KERNEL_DEBUG_INFO_BTF=y`（dae 所需）。")
+    lines.append(f"> 编译后已校验 manifest 包含全部：{pkg_desc}。")
     lines.append("")
     lines.append("### 产物")
     lines.append("")
