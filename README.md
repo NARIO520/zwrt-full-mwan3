@@ -63,6 +63,7 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 
 ## 触发方式
 
+- **定时构建**：合并版工作流每天北京时间 **03:10**（UTC 19:10，cron `10 19 * * *`）自动触发一次，用上游 `fxfall/ZWRT@next` 当时最新提交编译全部变体（等同 `variant=both`、自动 tag）；仓库连续 60 天无提交活动时 GitHub 会自动停用定时任务，届时到 Actions 页面重新启用即可
 - **Actions → 选对应工作流 → Run workflow**；选合并版时 `variant` 默认 `both`（两变体 × 两机型共 4 个构建），也可只选 `full-mwan3` 或 `full-maofan`（两机型）
 - `tag` 输入可选：留空自动生成 `zwrt-full-<上游提交 UTC 日期>-<短sha>`（各工作流算法相同）；填了则用自定义 tag，多个工作流分别触发时需填相同值才会合并在同一 Release（合并版一次填一个即可）
 - 合并版与四个单变体工作流都保留 `push` 触发；若推送了非忽略范围的文件（`.github/**`、`**.md`、`.gitignore` 以外），5 个工作流都会触发，同一「机型 + 变体」的构建并发组相同，会串行排队而不会同时重复编译

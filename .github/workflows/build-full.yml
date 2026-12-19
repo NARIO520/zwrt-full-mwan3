@@ -4,7 +4,8 @@ name: Build ZWRT full series (SG350H/F7005MV3 · mwan3/MaoFan)
 # 最后在同一个 publish job 里一次性合并发布到共用的 Release：
 #   full + mwan3（13 个包）   = full 基础 7 组 11 个包 + luci-app-mwan3/mwan3 2 个包（dl12345 纯 nftables 重构版）
 #   full + MaoFan（15 个包）  = full 基础 7 组 11 个包 + MaoFan 主题 4 个包（huladabang/luci-theme-maofan，固定提交）
-# workflow_dispatch 可用 variant 选择只编某一个变体（默认 both 全编）。
+# workflow_dispatch 可用 variant 选择只编某一个变体（默认 both 全编）；
+# schedule 每天北京时间 03:10（UTC 19:10）自动触发，等同 variant=both、自动 tag，用上游 next 最新提交。
 # 与旧的 4 个单变体工作流（build-*-full-mwan3 / build-*-full-maofan）共存：
 #   - 构建并发组与旧工作流同名（build-<机型短名>-<变体>），同一组合不会同时重复编译
 #   - 发布锁同为 publish-full-release，串行合并到同一个 Release（tag 前缀 zwrt-full）
@@ -12,6 +13,9 @@ name: Build ZWRT full series (SG350H/F7005MV3 · mwan3/MaoFan)
 # 不生成 initramfs.itb；产物文件名带 -full-mwan3 / -full-maofan 后缀。
 
 on:
+  # 每天北京时间 03:10（UTC 19:10）自动编译全部变体，克隆上游 next 最新提交
+  schedule:
+    - cron: "10 19 * * *"
   workflow_dispatch:
     inputs:
       variant:
