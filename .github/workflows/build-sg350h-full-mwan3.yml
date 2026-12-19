@@ -1,7 +1,7 @@
-name: Build ZWRT SG350H full + mwan3 (14 plugins)
+name: Build ZWRT SG350H full + mwan3 + maofan (18 packages)
 
-# 在纯上游源码上编入 full 版 8 组插件（12 个包）+ mwan3 多拨负载均衡（2 个包），共 14 个包，
-# 不修改任何上游文件：
+# 在纯上游源码上编入 full 版 8 组插件（12 个包）+ mwan3 多拨负载均衡（2 个包）
+# + MaoFan 主题与家庭网络仪表盘（4 个包），共 18 个包，不修改任何上游文件：
 #   luci-app-zte-iptv (+ zte-iptv-omcproxy / zte-iptv-msd)  package/zte/
 #   luci-app-prism                                          package/fxfall/luci-app-prism
 #   luci-app-flowproxy                                      package/fxfall/luci-app-flowproxy
@@ -11,6 +11,7 @@ name: Build ZWRT SG350H full + mwan3 (14 plugins)
 #   luci-app-zte-mesh (+ zte-meshd)                        package/zte/
 #   luci-app-zte-audit (+ zte-audit)                       package/zte/
 #   luci-app-mwan3 (+ mwan3)                               dl12345 纯 nftables 重构版（openwrt-25.12 分支）
+#   luci-theme-maofan + luci-app-maofan (+ maofan-data / maofan-stun)  huladabang 猫鼬（MaoFan）主题，固定提交
 #
 # 两处关键配置：
 #   1. BPF 工具链用宿主机 LLVM（CONFIG_BPF_TOOLCHAIN_HOST），否则默认会源码编译 LLVM
@@ -210,6 +211,39 @@ jobs:
           test -f package/feeds/luci/luci-app-mwan3/Makefile
           echo "✓ 已替换为纯 nftables 版 mwan3 ${ver}（feeds 软链正常）"
 
+      - name: Install MaoFan theme packages (pinned)
+        working-directory: ZWRT
+        run: |
+          # 猫鼬 / 猫点饭（MaoFan）主题与家庭网络仪表盘：固定到已审阅提交，复制 4 个外部包到
+          # package/maofan/ 参与编译；不修改上游源码与 feeds，卸载/升级脚本保持原样。
+          set -e
+          MAOFAN_REPO="https://github.com/huladabang/luci-theme-maofan.git"
+          MAOFAN_SHA="fbabd51c0ca6ea7e7c735fe9aee7444c1ab93b11"
+          rm -rf /tmp/maofan-theme
+          git clone --filter=blob:none --no-checkout "$MAOFAN_REPO" /tmp/maofan-theme
+          git -C /tmp/maofan-theme checkout --detach "$MAOFAN_SHA"
+          test "$(git -C /tmp/maofan-theme rev-parse HEAD)" = "$MAOFAN_SHA"
+          rm -rf package/maofan
+          mkdir -p package/maofan
+          for pkg in maofan-data maofan-stun luci-app-maofan luci-theme-maofan; do
+            test -f "/tmp/maofan-theme/packages/$pkg/Makefile"
+            cp -a "/tmp/maofan-theme/packages/$pkg" "package/maofan/$pkg"
+          done
+          # 首次启动默认启用 MaoFan 主题；仅当当前未设置或为默认 bootstrap 时写入，保留用户已选主题
+          cat > package/maofan/luci-theme-maofan/root/etc/uci-defaults/31-luci-theme-maofan-default <<'EOS'
+          #!/bin/sh
+          cur="$(uci -q get luci.main.mediaurlbase || true)"
+          if [ -z "$cur" ] || [ "$cur" = "/luci-static/bootstrap" ]; then
+            uci -q set luci.main.mediaurlbase='/luci-static/maofan'
+            uci commit luci
+          fi
+          exit 0
+          EOS
+          chmod 0755 package/maofan/luci-theme-maofan/root/etc/uci-defaults/31-luci-theme-maofan-default
+          grep -q '^PKG_LICENSE:=Apache-2.0' package/maofan/luci-theme-maofan/Makefile
+          echo "MaoFan 版本: $(grep -m1 '^PKG_VERSION:=' package/maofan/luci-theme-maofan/Makefile | cut -d= -f2) @ ${MAOFAN_SHA:0:7}"
+          echo "✓ 已加入 MaoFan 主题 4 个包（luci-theme-maofan / luci-app-maofan / maofan-data / maofan-stun）"
+
       - name: Restore download cache
         uses: actions/cache@v4
         with:
@@ -253,7 +287,7 @@ jobs:
           # CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES is not set
           CONFIG_KERNEL_BPF_EVENTS=y
 
-          # 插件（full 12 个包 + mwan3 2 个包 = 14 个包）
+          # 插件（full 12 个包 + mwan3 2 个包 + MaoFan 主题 4 个包 = 18 个包）
           CONFIG_PACKAGE_luci-app-zte-iptv=y
           CONFIG_PACKAGE_zte-iptv-omcproxy=y
           CONFIG_PACKAGE_zte-iptv-msd=y
@@ -269,11 +303,16 @@ jobs:
           # 追加：mwan3 多拨 / 负载均衡
           CONFIG_PACKAGE_mwan3=y
           CONFIG_PACKAGE_luci-app-mwan3=y
+          # 追加：MaoFan（猫鼬 / 猫点饭）主题与家庭网络仪表盘（4 个包）
+          CONFIG_PACKAGE_luci-theme-maofan=y
+          CONFIG_PACKAGE_luci-app-maofan=y
+          CONFIG_PACKAGE_maofan-data=y
+          CONFIG_PACKAGE_maofan-stun=y
           EOF
 
           check() {
             echo "--- 关键符号"
-            grep -E '^CONFIG_(TARGET_zte|DEVEL|CCACHE|BPF_TOOLCHAIN|HAS_BPF|NEED_BPF|USE_LLVM|KERNEL_DEBUG_INFO|KERNEL_BPF_EVENTS|PACKAGE_mwan3|PACKAGE_luci-app-mwan3)' .config | sort
+            grep -E '^CONFIG_(TARGET_zte|DEVEL|CCACHE|BPF_TOOLCHAIN|HAS_BPF|NEED_BPF|USE_LLVM|KERNEL_DEBUG_INFO|KERNEL_BPF_EVENTS|PACKAGE_mwan3|PACKAGE_luci-app-mwan3|PACKAGE_luci-theme-maofan|PACKAGE_luci-app-maofan|PACKAGE_maofan-data|PACKAGE_maofan-stun)' .config | sort
             echo "--- 逐个校验"
             FAIL=0
             for sym in \
@@ -291,6 +330,10 @@ jobs:
               CONFIG_PACKAGE_zte-audit \
               CONFIG_PACKAGE_mwan3 \
               CONFIG_PACKAGE_luci-app-mwan3 \
+              CONFIG_PACKAGE_luci-theme-maofan \
+              CONFIG_PACKAGE_luci-app-maofan \
+              CONFIG_PACKAGE_maofan-data \
+              CONFIG_PACKAGE_maofan-stun \
               CONFIG_BPF_TOOLCHAIN_HOST \
               CONFIG_CCACHE \
               CONFIG_KERNEL_DEBUG_INFO_BTF
@@ -341,7 +384,7 @@ jobs:
           # CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES is not set
           CONFIG_KERNEL_BPF_EVENTS=y
 
-          # 插件（full 12 个包 + mwan3 2 个包 = 14 个包）
+          # 插件（full 12 个包 + mwan3 2 个包 + MaoFan 主题 4 个包 = 18 个包）
           CONFIG_PACKAGE_luci-app-zte-iptv=y
           CONFIG_PACKAGE_zte-iptv-omcproxy=y
           CONFIG_PACKAGE_zte-iptv-msd=y
@@ -357,6 +400,11 @@ jobs:
           # 追加：mwan3 多拨 / 负载均衡
           CONFIG_PACKAGE_mwan3=y
           CONFIG_PACKAGE_luci-app-mwan3=y
+          # 追加：MaoFan（猫鼬 / 猫点饭）主题与家庭网络仪表盘（4 个包）
+          CONFIG_PACKAGE_luci-theme-maofan=y
+          CONFIG_PACKAGE_luci-app-maofan=y
+          CONFIG_PACKAGE_maofan-data=y
+          CONFIG_PACKAGE_maofan-stun=y
           EOF
             make defconfig 2>&1 | tee -a defconfig.log
             if ! check; then
@@ -383,7 +431,7 @@ jobs:
       - name: Verify kernel BTF and image packages
         working-directory: ZWRT
         run: |
-          # README 约定：BTF 与 14 个包缺一即失败（不再只打 warning）
+          # README 约定：BTF 与 18 个包缺一即失败（不再只打 warning）
           kcfg=$(find build_dir -maxdepth 4 -name ".config" -path "*linux*" | head -1)
           echo "kernel config: $kcfg"
           if [ -z "$kcfg" ]; then
@@ -404,7 +452,7 @@ jobs:
             exit 1
           fi
           cat "$man"
-          for p in luci-app-zte-iptv zte-iptv-omcproxy zte-iptv-msd luci-app-prism luci-app-flowproxy dae mcfast luci-app-lumen luci-app-zte-mesh zte-meshd luci-app-zte-audit zte-audit mwan3 luci-app-mwan3; do
+          for p in luci-app-zte-iptv zte-iptv-omcproxy zte-iptv-msd luci-app-prism luci-app-flowproxy dae mcfast luci-app-lumen luci-app-zte-mesh zte-meshd luci-app-zte-audit zte-audit mwan3 luci-app-mwan3 luci-theme-maofan luci-app-maofan maofan-data maofan-stun; do
             if grep -qE "^${p} " "$man"; then
               echo "OK   镜像包含 $p"
             else

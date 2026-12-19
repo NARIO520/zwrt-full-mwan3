@@ -1,6 +1,6 @@
 # zwrt-full-mwan3
 
-GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **STAR SG350H** 与 **ZTE ZXHN F7005MV3** 的 **full + mwan3 版**固件。
+GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **STAR SG350H** 与 **ZTE ZXHN F7005MV3** 的 **full + mwan3 + maofan 版**固件。
 
 **纯上游编译**：直接克隆上游 `next` 分支，不打补丁、不注入 `files/`、不改任何源码，只用 `.config` 选目标与软件包；仅把 feeds 中的 `mwan3` / `luci-app-mwan3` 替换为纯 nftables 重构版（上游 issue [#51](https://github.com/fxfall/ZWRT/issues/51) / [#56](https://github.com/fxfall/ZWRT/issues/56) 推荐）。
 
@@ -8,8 +8,8 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 
 | 工作流 | 机型 |
 |---|---|
-| `Build ZWRT SG350H full + mwan3 (14 plugins)` | `star_sg350h`（SG350H） |
-| `Build ZWRT F7005MV3 full + mwan3 (14 plugins)` | `zte_f7005mv3`（F7005MV3） |
+| `Build ZWRT SG350H full + mwan3 + maofan (18 packages)` | `star_sg350h`（SG350H） |
+| `Build ZWRT F7005MV3 full + mwan3 + maofan (18 packages)` | `zte_f7005mv3`（F7005MV3） |
 
 - 两个机型**共用同一个 Release**，tag 统一为 `zwrt-full-mwan3-<上游提交日期>-<sha>`（自定义 tag 时两个机型请填同一个值）
 - 发布阶段两个工作流共用同一发布锁（`publish-full-mwan3-release`），串行合并：先完成的机型创建 Release 并上传自己的 zip，后完成的机型自动合并上传并重写 Release 说明，两个机型的资产同时保留
@@ -21,7 +21,7 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 
 ## 编译内容
 
-在 ZWRT full 版的 8 组 12 个插件基础上，**额外加入 mwan3 多拨 / 负载均衡（2 个包）**，共 9 组 14 个包：
+在 ZWRT full 版的 8 组 12 个插件基础上，**额外加入 mwan3 多拨 / 负载均衡（2 个包）与 MaoFan 主题（4 个包）**，共 10 组 18 个包：
 
 - `luci-app-zte-iptv` + `zte-iptv-omcproxy` + `zte-iptv-msd` — ZTE IPTV（二层桥 / fw4 组播代理 / MSD Hub）
 - `luci-app-prism` — 轻量透明代理路由 + NPU TUN 直通
@@ -32,9 +32,10 @@ GitHub Actions 在线编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) 的 **
 - `luci-app-zte-mesh` + `zte-meshd` — 统一 Wi-Fi Mesh / 多 OEM 直接入网 / FTTR 控制器
 - `luci-app-zte-audit` + `zte-audit` — NPU 协调 L7 行为审计（QUICv2 数据面 / SQM mark / 流式快照）
 - `luci-app-mwan3` + `mwan3` — **MWAN3 多拨 / 负载均衡与故障切换**（使用 [dl12345/mwan3](https://github.com/dl12345/mwan3) 的**纯 nftables 重构版** `openwrt-25.12` 分支，mwan3 3.6.x，替换 feeds 自带的旧版 2.12.x iptables-nft 实现）
+- `luci-theme-maofan` + `luci-app-maofan` + `maofan-data` + `maofan-stun` — **MaoFan（猫鼬 / 猫点饭）主题与家庭网络仪表盘**（来自 [huladabang/luci-theme-maofan](https://github.com/huladabang/luci-theme-maofan)，固定提交 `fbabd51`，Apache-2.0；首次启动默认启用主题，可在 LuCI 中切换；不额外引入 `nlbwmon` 时自动使用内核 conntrack 统计）
 
 为支持 eBPF 额外启用宿主 LLVM 工具链（`CONFIG_BPF_TOOLCHAIN_HOST=y`）与内核 `CONFIG_KERNEL_DEBUG_INFO_BTF=y`；
-编译后会强制校验 manifest 中 14 个包全部进镜像、内核 BTF 已落地，缺一即失败。
+编译后会强制校验 manifest 中 18 个包全部进镜像、内核 BTF 已落地，缺一即失败。
 
 ## 编译加速
 
