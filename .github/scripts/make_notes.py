@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 ZWRT full + mwan3 + maofan 版 Release 说明。
+"""生成 ZWRT full + mwan3 版 Release 说明。
 
 由构建 workflow 的 publish 步骤调用：
 - --meta    本次构建写出的 meta JSON（版本信息）
@@ -31,7 +31,6 @@ PLUGIN_GROUPS = [
     "`luci-app-zte-mesh` + `zte-meshd` — 统一 Wi-Fi Mesh / 多 OEM 直接入网 / FTTR 控制器",
     "`luci-app-zte-audit` + `zte-audit` — NPU 协调 L7 行为审计（QUICv2 数据面 / SQM mark / 流式快照）",
     "`luci-app-mwan3` + `mwan3` — MWAN3 多拨 / 负载均衡与故障切换（纯 nftables 重构版 3.6.x）",
-    "`luci-theme-maofan` + `luci-app-maofan` + `maofan-data` + `maofan-stun` — MaoFan（猫鼬 / 猫点饭）主题与家庭网络仪表盘（固定提交 `fbabd51`，默认启用主题，Apache-2.0）",
 ]
 
 
@@ -101,7 +100,7 @@ def collect_images(dist: Path, other: Path | None, meta: dict) -> list[dict]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="生成 ZWRT full + mwan3 + maofan Release 说明")
+    ap = argparse.ArgumentParser(description="生成 ZWRT full + mwan3 Release 说明")
     ap.add_argument("--meta", required=True)
     ap.add_argument("--dist", required=True)
     ap.add_argument("--other", default="")
@@ -151,7 +150,7 @@ def main() -> int:
     device_pairs = " / ".join(f"`{label}`（`{dev}`）" for dev, label in present)
 
     lines: list[str] = []
-    lines.append(f"ZWRT {model_labels} full + mwan3 + maofan 版固件（上游 `{args.upstream}@{args.upstream_ref}`，`{meta_sha}`）")
+    lines.append(f"ZWRT {model_labels} full + mwan3 版固件（上游 `{args.upstream}@{args.upstream_ref}`，`{meta_sha}`）")
     lines.append("")
     lines.append(
         f"- 机型：{device_pairs}"
@@ -162,11 +161,11 @@ def main() -> int:
         run_label = f"[run #{args.run_number}]({args.run_url})" if args.run_url else f"run #{args.run_number}"
         lines.append(f"- 构建：{run_label}")
     lines.append("")
-    lines.append("### 插件（10 组 18 个包）")
+    lines.append("### 插件（9 组 14 个包）")
     lines.append("")
     lines.extend(f"- {g}" for g in PLUGIN_GROUPS)
     lines.append("")
-    lines.append("> 编译后已校验 manifest 包含全部 18 个包，内核 `CONFIG_KERNEL_DEBUG_INFO_BTF=y`（dae 所需）。")
+    lines.append("> 编译后已校验 manifest 包含全部 14 个包，内核 `CONFIG_KERNEL_DEBUG_INFO_BTF=y`（dae 所需）。")
     lines.append("")
     lines.append("### 产物")
     lines.append("")
